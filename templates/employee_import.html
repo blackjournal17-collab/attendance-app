@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Import employees from Excel</h1>
+<p>Row 1 = headers (tab named <strong>EMPLOYEES</strong>, or the first tab):<br>
+    <strong>{{ columns|join(' | ') }}</strong>
+</p>
+<ul>
+    <li>Your <strong>Employee No</strong> is kept. A number that already exists is <strong>updated</strong>: blank cells
+        leave that detail as it is.</li>
+    <li><strong>Supervisor No</strong> and <strong>Final Approver No</strong> are Employee Nos, and they can be in the
+        same file.</li>
+    <li>Fill in <strong>Username</strong> to create a login (Role: employee or manager). They'll use the temporary
+        password below and must change it at first login.</li>
+</ul>
+
+<form method="post" enctype="multipart/form-data">
+    <p><input type="file" name="file" accept=".xlsx" required></p>
+    <p><label>Temporary password for new logins <small>(at least 8 characters)</small><br>
+            <input type="text" name="temp_password" minlength="8" required autocomplete="off"></label></p>
+    <button type="submit">Upload</button>
+</form>
+
+{% if added is defined %}
+<h2>Result</h2>
+<p class="flash success">
+    Employees: added {{ added }}, updated {{ updated }}.<br>
+    Logins created: {{ logins_added }}.
+</p>
+{% if errors %}
+<p class="flash message">{{ errors|length }} note(s):</p>
+<ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+{% endif %}
+<p><a href="{{ url_for('employee_list') }}">Go to Employees</a></p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Upload schedule and attendance</h1>
+<p>Upload an <strong>.xlsx</strong> file (a tab named <strong>IMPORT</strong>, or the first tab).
+    Row 1 = headers: <strong>Employee No | Date | Schedule | Punch</strong></p>
+<ul>
+    <li><strong>Schedule</strong> (like <code>0700-1600</code>) updates the schedule. A blank Schedule with
+        <strong>OFF</strong> in Punch is saved as OFF.</li>
+    <li><strong>Punch</strong> (like <code>0658-1603</code>, or a code like <code>VL</code>, <code>NCNS</code>,
+        <code>AA</code>) updates attendance. Leave it blank for days that haven't happened yet.</li>
+    <li>Days with an approved leave or swap keep their shift.</li>
+</ul>
+
+<form method="post" enctype="multipart/form-data">
+    <input type="file" name="file" accept=".xlsx" required>
+    <button type="submit">Upload</button>
+</form>
+
+{% if added is defined %}
+<h2>Result</h2>
+<p class="flash success">
+    Schedule: {{ sched_changed }} day(s) added or changed.<br>
+    Attendance: added {{ added }} new day(s), updated {{ updated }} existing day(s).
+</p>
+{% if errors %}
+<p class="flash message">{{ errors|length }} note(s):</p>
+<ul>
+    {% for e in errors %}<li>{{ e }}</li>{% endfor %}
+</ul>
+{% endif %}
+<p><a href="{{ url_for('report_daily') }}">Go to Daily Attendance</a></p>
+{% endif %}
+{% endblock %}

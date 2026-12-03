@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>403 - Not allowed</h1>
+<p>Sorry, your account ({{ current_user.role }}) can't open this page.</p>
+<p><a href="{{ url_for('home') }}">Back to Home</a></p>
+{% endblock %}

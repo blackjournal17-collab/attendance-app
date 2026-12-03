@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block content %}
+{% set last = rows[-1] if rows else None %}
+<h1>{{ emp.last_name }}, {{ emp.first_name }} <small>({{ emp.employee_no }} &middot; {{ emp.position or '' }})</small>
+</h1>
+
+<p>
+    <a href="{{ url_for('report_detail', emp_id=emp.id, start=prev.isoformat()) }}">&laquo; Prev cutoff</a>
+    <strong style="margin:0 15px;">{{ start.strftime('%b %d') }} - {{ end.strftime('%b %d, %Y') }}</strong>
+    <a href="{{ url_for('report_detail', emp_id=emp.id, start=nxt.isoformat()) }}">Next cutoff &raquo;</a>
+    {% if current_user.role in ['admin', 'manager'] %}
+    <a href="{{ url_for('report_daily', **{'from': start.isoformat(), 'to': end.isoformat()}) }}"
+        style="margin-left:20px;">Back to Daily Attendance</a>
+    {% endif %}
+</p>
+
+<p>
+    <strong>{{ total.worked }}</strong> day(s) worked &middot;
+    <strong>{{ total.hours }}</strong> hours &middot;
+    <strong>{{ total.lates }}</strong> late ({{ total.late_minutes }} mins) &middot;
+    <strong>{{ total.absent }}</strong> absent / no time-in &middot;
+    <strong>{{ total.no_out }}</strong> no time-out
+    {% if total.leaves %}&middot; Leaves: <strong>{{ total.leaves }}</strong>{% endif %}
+</p>
+
+{% if last %}
+<p class="points-box {{ 'dismissal' if last.dismissal }}">
+    Points balance on {{ last.date.strftime('%b %d') }}:
+    <strong>{{ '%g' % last.balance if last.balance else '0' }}</strong>
+    {% if last.dismissal %}
+    &middot; <strong>FOR DISMISSAL</strong>
+    {% elif last.clears_on %}
+    &middot; clears on <strong>{{ last.clears_on.strftime('%b %d, %Y') }}</strong> if no new points, SL, AA or
+    late-filed leave
+    {% endif %}
+</p>
+{% endif %}
+
+<table class="report">
+    <tr>
+        <th>Date</th>
+        <th>Schedule</th>
+        <th>Time in</th>
+        <th>Time out</th>
+        <th>Hours</th>
+        <th>Late (mins)</th>
+        <th>Remarks</th>
+        <th>Points</th>
+        <th>Balance</th>
+        <th>Clears on</th>
+    </tr>
+    {% for r in rows %}
+    <tr class="{{ r.kind }}">
+        <td>{{ r.date.strftime('%a, %b %d') }}</td>
+        <td>{{ r.shift }}</td>
+        <td>{{ r['in'].strftime('%b %d %H:%M') if r['in'] else '' }}</td>
+        <td>{{ r.out.strftime('%b %d %H:%M') if r.out else '' }}</td>
+        <td>{{ r.hours or '' }}</td>
+        <td class="{{ 'bad' if r.late }}">{{ r.late or '' }}</td>
+        <td>
+            {{ r.remark }}
+            {% if r.cleared %}<br><span class="cleared">Points cleared</span>{% endif %}
+        </td>
+        <td class="{{ 'bad' if r.points }}">{{ '%g' % r.points if r.points else '' }}</td>
+        {% if r.dismissal %}
+        <td class="dismissal">{{ '%g' % r.balance }} &middot; FOR DISMISSAL</td>
+        {% else %}
+        <td><strong>{{ '%g' % r.balance if r.balance else '0' }}</strong></td>
+        {% endif %}
+        <td>{{ r.clears_on.strftime('%b %d, %Y') if r.clears_on else '' }}</td>
+    </tr>
+    {% endfor %}
+</table>
+{% endblock %}

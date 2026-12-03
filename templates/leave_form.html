@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>File a leave</h1>
+<form method="post">
+    <p><label>Leave type<br>
+            <select name="leave_type">
+                {% for code, label in leave_types.items() %}
+                <option value="{{ code }}">{{ code }} - {{ label }}</option>
+                {% endfor %}
+            </select>
+        </label></p>
+    <p><label>From<br><input type="date" name="start_date" required></label></p>
+    <p><label>To<br><input type="date" name="end_date" required></label></p>
+    <p><label>Reason<br><textarea name="reason" rows="3" cols="40" maxlength="255"></textarea></label></p>
+    <button type="submit">File leave</button>
+    <a href="{{ url_for('leave_mine') }}">Cancel</a>
+</form>
+{% endblock %}

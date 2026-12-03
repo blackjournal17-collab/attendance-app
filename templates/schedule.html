@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Schedule</h1>
+
+<p>
+    <a href="{{ url_for('schedule_view', start=prev.isoformat(), group=group) }}">&laquo; Prev week</a>
+    <strong style="margin:0 15px;">{{ days[0].strftime('%b %d') }} - {{ days[-1].strftime('%b %d, %Y') }}</strong>
+    <a href="{{ url_for('schedule_view', start=nxt.isoformat(), group=group) }}">Next week &raquo;</a>
+    <a href="{{ url_for('schedule_view', group=group) }}" style="margin-left:20px;">This week</a>
+    {% if current_user.role in ['admin', 'manager'] %}
+    <a href="{{ url_for('report_daily', **{'from': days[0].isoformat(), 'to': days[-1].isoformat(), 'group': group}) }}"
+        style="margin-left:20px;">Edit in Daily Attendance</a>
+    {% endif %}
+</p>
+
+{% if groups|length > 1 %}
+<form method="get" class="group-filter">
+    <input type="hidden" name="start" value="{{ days[0].isoformat() }}">
+    <strong>Show:</strong>
+    <label><input type="radio" name="group" value="all" {% if group=='all' %}checked{% endif %}
+            onchange="this.form.submit()"> All</label>
+    {% for g in groups %}
+    <label><input type="radio" name="group" value="{{ g }}" {% if group==g %}checked{% endif %}
+            onchange="this.form.submit()"> {{ g }}</label>
+    {% endfor %}
+</form>
+{% endif %}
+
+<table class="schedule">
+    <tr>
+        <th>Employee</th>
+        <th>Position</th>
+        {% for d in days %}
+        <th class="{{ 'today' if d == today }}">{{ d.strftime('%a') }}<br>{{ d.strftime('%b %d') }}</th>
+        {% endfor %}
+    </tr>
+    {% for e in employees %}
+    <tr class="{{ 'me' if e.id == current_user.employee_id }}">
+        <td>{{ e.last_name }}, {{ e.first_name }}</td>
+        <td><small>{{ e.position or '' }}</small></td>
+        {% for d in days %}
+        {% set s = grid.get((e.id, d)) %}
+        {% set lv = on_leave.get((e.id, d)) %}
+        {% if lv and lv.status == 'approved' %}
+        <td class="leave">
+            {{ lv.leave_type }}
+            {% if s %}<br><small><s>{{ s.shift }}</s></small>{% endif %}
+        </td>
+        {% elif lv %}
+        <td class="leave-pending">
+            {{ lv.leave_type }} <small>pending</small>
+            {% if s %}<br><small>{{ s.shift }}</small>{% endif %}
+        </td>
+        {% else %}
+        <td class="{{ 'off' if s and s.shift == 'OFF' }}">
+            {{ s.shift if s else '' }}
+            {% if s and s.note %}<br><small class="status-pending">{{ s.note }}</small>{% endif %}
+        </td>
+        {% endif %}
+        {% endfor %}
+    </tr>
+    {% else %}
+    <tr>
+        <td colspan="9">No employees to show.</td>
+    </tr>
+    {% endfor %}
+</table>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Upload schedule from Excel</h1>
+<p>Upload an <strong>.xlsx</strong> file (the first tab is used, or a tab named <strong>SCHEDULE</strong>).
+    Row 1 = headers: <strong>Employee No | Date | Schedule | Punch</strong>. Only Schedule is read here.
+    Schedule is like <code>0700-1600</code>, <code>1700-0200</code>, or <code>OFF</code>.</p>
+
+<form method="post" enctype="multipart/form-data">
+    <input type="file" name="file" accept=".xlsx" required>
+    <button type="submit">Upload</button>
+</form>
+
+{% if added is defined %}
+<h2>Result</h2>
+<p class="flash success">Added {{ added }} new day(s), updated {{ updated }} existing day(s).</p>
+{% if errors %}
+<p class="flash message">{{ errors|length }} row(s) were skipped:</p>
+<ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+{% endif %}
+<p><a href="{{ url_for('schedule_view') }}">View the schedule</a></p>
+{% endif %}
+{% endblock %}

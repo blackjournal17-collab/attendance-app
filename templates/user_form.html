@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ "Edit" if user else "Add" }} user</h1>
+<form method="post">
+    {% if user %}
+    <p>Username: <strong>{{ user.username }}</strong></p>
+    <p><label>New password <small>(leave blank to keep the current one)</small><br>
+            <input name="password" type="password" minlength="6"></label></p>
+    {% else %}
+    <p><label>Username<br><input name="username" required></label></p>
+    <p><label>Password<br><input name="password" type="password" required minlength="6"></label></p>
+    {% endif %}
+
+    <p><label>Role<br>
+            <select name="role">
+                {% for r in roles %}
+                <option value="{{ r }}" {% if (user and r==user.role) or (not user and r=='employee' ) %}selected{%
+                    endif %}>{{ r }}</option>
+                {% endfor %}
+            </select>
+        </label></p>
+
+    <p><label>Linked employee<br>
+            <select name="employee_id">
+                <option value="">-- none --</option>
+                {% for emp in employees %}
+                <option value="{{ emp.id }}" {% if user and user.employee_id==emp.id %}selected{% endif %}>{{
+                    emp.employee_no }} - {{ emp.last_name }}, {{ emp.first_name }}</option>
+                {% endfor %}
+            </select>
+        </label></p>
+
+    <button type="submit">Save</button>
+    <a href="{{ url_for('user_list') }}">Cancel</a>
+</form>
+{% endblock %}

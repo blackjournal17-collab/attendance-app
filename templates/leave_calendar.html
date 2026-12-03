@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Leave calendar</h1>
+
+<p>
+    <a href="{{ url_for('leave_calendar', year=prev.year, month=prev.month, group=group) }}">&laquo; {{
+        prev.strftime('%b') }}</a>
+    <strong style="font-size:20px; margin:0 15px;">{{ month_name }} {{ year }}</strong>
+    <a href="{{ url_for('leave_calendar', year=nxt.year, month=nxt.month, group=group) }}">{{ nxt.strftime('%b') }}
+        &raquo;</a>
+    <a href="{{ url_for('leave_calendar', group=group) }}" style="margin-left:20px;">Today</a>
+</p>
+
+{% if groups|length > 1 %}
+<form method="get" class="group-filter">
+    <input type="hidden" name="year" value="{{ year }}">
+    <input type="hidden" name="month" value="{{ month }}">
+    <strong>Show:</strong>
+    <label><input type="radio" name="group" value="all" {% if group=='all' %}checked{% endif %}
+            onchange="this.form.submit()"> All</label>
+    {% for g in groups %}
+    <label><input type="radio" name="group" value="{{ g }}" {% if group==g %}checked{% endif %}
+            onchange="this.form.submit()"> {{ g }}</label>
+    {% endfor %}
+</form>
+{% endif %}
+
+<p>
+    <span class="chip approved legend">approved</span>
+    <span class="chip pending legend">pending</span>
+</p>
+
+<table class="calendar">
+    <tr>
+        {% for d in ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] %}<th>{{ d }}</th>{% endfor %}
+    </tr>
+    {% for week in weeks %}
+    <tr>
+        {% for day in week %}
+        <td class="{{ 'other-month' if day.month != month }} {{ 'today' if day == today }}">
+            <div class="day-num">{{ day.day }}</div>
+            {% for lv in by_day.get(day, []) %}
+            <div class="chip {{ lv.status }}"
+                title="{{ lv.employee.first_name }} {{ lv.employee.last_name }} ({{ lv.employee.position }}) - {{ lv.leave_type }}, {{ lv.status }}">
+                {{ lv.employee.first_name }} {{ lv.employee.last_name[0] }}. &middot; {{ lv.leave_type }}
+            </div>
+            {% endfor %}
+        </td>
+        {% endfor %}
+    </tr>
+    {% endfor %}
+</table>
+{% endblock %}

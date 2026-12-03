@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Leave queue</h1>
+<p>Pending leaves and change requests from your team, <strong>first filed at the top</strong>. One row = one day.</p>
+
+<table>
+    <tr>
+        <th>#</th>
+        <th>Filed</th>
+        <th>Employee</th>
+        <th>Request</th>
+        <th>Position</th>
+        <th>Type</th>
+        <th>Step</th>
+        <th>Date</th>
+        <th>Remaining</th>
+        <th>Reason</th>
+        <th>Decision</th>
+    </tr>
+    {% for lv in pending %}
+    <tr>
+        <td>{{ loop.index }}</td>
+        <td>{{ lv.filed_at.strftime('%b %d, %I:%M %p') }}</td>
+        <td>{{ lv.employee.last_name }}, {{ lv.employee.first_name }}</td>
+        <td>
+            {% if lv.change_type == 'cancel' %}<strong class="status-rejected">Cancel</strong> (approved leave)
+            {% elif lv.change_type == 'move' %}<strong class="status-pending">Move</strong> to {{
+            lv.new_date.strftime('%a, %b %d') }}
+            {% else %}New leave{% endif %}
+        </td>
+        <td>{{ lv.employee.position or '' }}</td>
+        <td>{{ lv.leave_type }}</td>
+        <td>
+            {% if lv.stage == 'first' %}1st approval{% else %}Final{% endif %}
+            {% if lv.first_by %}<br><small>1st OK: {{ lv.first_by.username }}</small>{% endif %}
+        </td>
+        <td>{{ lv.start_date.strftime('%a, %b %d, %Y') }}</td>
+        <td>{{ balance_text(lv.employee_id, lv.leave_type, lv.start_date) }}</td>
+        <td>{{ lv.reason or '' }}</td>
+        <td>
+            <form method="post" action="{{ url_for('leave_decide', leave_id=lv.id) }}" style="display:inline">
+                <button type="submit" name="action" value="approve">Approve</button>
+                <button type="submit" name="action" value="reject"
+                    onclick="return confirm('Reject this?');">Reject</button>
+            </form>
+        </td>
+    </tr>
+    {% else %}
+    <tr>
+        <td colspan="11">Nothing waiting. 🎉</td>
+    </tr>
+    {% endfor %}
+</table>
+
+<h2>Swap requests</h2>
+<table>
+    <tr>
+        <th>#</th>
+        <th>Filed</th>
+        <th>Type</th>
+        <th>Requester</th>
+        <th>Partner</th>
+        <th>Date(s)</th>
+        <th>Reason</th>
+        <th>Decision</th>
+    </tr>
+    {% for s in swaps %}
+    <tr>
+        <td>{{ loop.index }}</td>
+        <td>{{ s.filed_at.strftime('%b %d, %I:%M %p') }}</td>
+        <td>{{ s.swap_type }}</td>
+        <td>{{ s.requester.last_name }}, {{ s.requester.first_name }}</td>
+        <td>{{ s.partner.last_name }}, {{ s.partner.first_name }}</td>
+        <td>
+            {% if s.date2 %}
+            {{ s.requester.first_name }} works {{ s.date1.strftime('%b %d') }}, OFF {{ s.date2.strftime('%b %d') }}
+            {% else %}
+            Trade shifts on {{ s.date1.strftime('%a, %b %d') }}
+            {% endif %}
+        </td>
+        <td>{{ s.reason or '' }}</td>
+        <td>
+            <form method="post" action="{{ url_for('swap_decide', swap_id=s.id) }}" style="display:inline">
+                <button type="submit" name="action" value="approve">Approve</button>
+                <button type="submit" name="action" value="reject"
+                    onclick="return confirm('Reject this swap?');">Reject</button>
+            </form>
+        </td>
+    </tr>
+    {% else %}
+    <tr>
+        <td colspan="8">No swap requests.</td>
+    </tr>
+    {% endfor %}
+</table>
+
+<h2>Recently decided by you</h2>
+<table>
+    <tr>
+        <th>Decided</th>
+        <th>Employee</th>
+        <th>Type</th>
+        <th>Date</th>
+        <th>Status</th>
+    </tr>
+    {% for lv in decided %}
+    <tr>
+        <td>{{ lv.decided_at.strftime('%b %d, %I:%M %p') }}</td>
+        <td>{{ lv.employee.last_name }}, {{ lv.employee.first_name }}</td>
+        <td>{{ lv.leave_type }}</td>
+        <td>{{ lv.start_date.strftime('%a, %b %d, %Y') }}</td>
+        <td class="status-{{ lv.status }}">{{ lv.status }}</td>
+    </tr>
+    {% else %}
+    <tr>
+        <td colspan="5">None yet.</td>
+    </tr>
+    {% endfor %}
+</table>
+{% endblock %}

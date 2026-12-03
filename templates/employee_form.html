@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ "Edit" if emp else "Add" }} employee</h1>
+<form method="post">
+    <p>Employee No.: <strong>{{ emp.employee_no if emp else next_no }}</strong></p>
+    <p><label>First name<br><input name="first_name" value="{{ emp.first_name if emp }}" required></label></p>
+    <p><label>Last name<br><input name="last_name" value="{{ emp.last_name if emp }}" required></label></p>
+    <p><label>Email<br><input type="email" name="email" value="{{ emp.email or '' if emp }}"
+                placeholder="name@company.com"></label></p>
+    <p><label>Department<br><input name="department" value="{{ emp.department or '' if emp }}"></label></p>
+
+    {% if positions %}
+    <p><label>Position<br>
+            <select name="position">
+                {% for p in positions %}
+                <option {% if emp and emp.position==p %}selected{% endif %}>{{ p }}</option>
+                {% endfor %}
+                {% if emp and emp.position and emp.position not in positions %}
+                <option selected>{{ emp.position }}</option>
+                {% endif %}
+            </select>
+        </label></p>
+    {% else %}
+    <p>Position: <strong>{{ emp.position if emp else '-' }}</strong>
+        <small>(only the General Manager or an Admin can change positions)</small>
+    </p>
+    {% endif %}
+
+    <p><label>Supervisor / Team leader <small>(1st approver for SL, UVL, UCTO)</small><br>
+            <select name="supervisor_id">
+                <option value="">-- none --</option>
+                {% for s in all_employees %}
+                {% if not emp or s.id != emp.id %}
+                <option value="{{ s.id }}" {% if emp and emp.supervisor_id==s.id %}selected{% endif %}>{{ s.last_name
+                    }}, {{ s.first_name }} ({{ s.position or '-' }})</option>
+                {% endif %}
+                {% endfor %}
+            </select>
+        </label></p>
+
+    {% if current_user.role == 'admin' %}
+    <p><label>Final approver <small>(all leaves, admin only, blank = automatic by position)</small><br>
+            <select name="final_approver_id">
+                <option value="">-- automatic --</option>
+                {% for s in final_choices %}
+                {% if not emp or s.id != emp.id %}
+                <option value="{{ s.id }}" {% if emp and emp.final_approver_id==s.id %}selected{% endif %}>{{
+                    s.last_name }}, {{ s.first_name }} ({{ s.position or '-' }})</option>
+                {% endif %}
+                {% endfor %}
+            </select>
+        </label></p>
+    {% endif %}
+
+    <button type="submit">Save</button>
+    <a href="{{ url_for('employee_list') }}">Cancel</a>
+</form>
+{% endblock %}

@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Daily attendance</h1>
+
+<form method="get" class="log-filter">
+    <label>From <input type="date" name="from" value="{{ f.start.isoformat() }}"></label>
+    <label>To <input type="date" name="to" value="{{ f.end.isoformat() }}"></label>
+    <label>Name <input type="text" name="name" value="{{ f.name }}" placeholder="name or employee no"></label>
+    {% if groups|length > 1 %}
+    <select name="group">
+        <option value="all" {% if f.group=='all' %}selected{% endif %}>All groups</option>
+        {% for g in groups %}
+        <option value="{{ g }}" {% if f.group==g %}selected{% endif %}>{{ g }}</option>
+        {% endfor %}
+    </select>
+    {% endif %}
+    <button type="submit">Filter</button>
+    <a href="{{ url_for('report_daily') }}">Clear</a>
+    <a href="{{ url_for('report_daily_export', **{'from': f.start.isoformat(), 'to': f.end.isoformat(), 'name': f.name, 'group': f.group}) }}"
+        style="margin-left:15px;">Download Excel</a>
+    <a href="{{ url_for('attendance_import') }}" style="margin-left:15px;">Upload Excel</a>
+</form>
+
+<form method="post" action="{{ request.full_path }}" id="sched-form">
+    <p>
+        {{ rows|length }} row(s), {{ f.start.strftime('%b %d') }} - {{ f.end.strftime('%b %d, %Y') }}
+        <button type="submit" style="margin-left:15px;">Save changes</button>
+        <small>Change any Schedule cells, then click Save. Late, Remarks and Points update after saving.</small>
+    </p>
+
+    <table class="report">
+        <tr>
+            <th>Emp No</th>
+            <th>Name</th>
+            <th>Position</th>
+            <th>Date</th>
+            <th>Schedule</th>
+            <th>Time in</th>
+            <th>Time out</th>
+            <th>Hours</th>
+            <th>Late (mins)</th>
+            <th>Remarks</th>
+            <th>Points</th>
+            <th>Balance</th>
+            <th>Clears on</th>
+        </tr>
+        {% for r in rows %}
+        {% set key = (r.emp.id, r.date) %}
+        <tr class="{{ r.kind }}">
+            <td>{{ r.emp.employee_no }}</td>
+            <td><a href="{{ url_for('report_detail', emp_id=r.emp.id, start=r.date.isoformat()) }}">
+                    {{ r.emp.last_name }}, {{ r.emp.first_name }}</a></td>
+            <td><small>{{ r.emp.position or '' }}</small></td>
+            <td>{{ r.date.strftime('%a, %b %d') }}</td>
+            <td>
+                {% if key in locked %}
+                {{ r.shift }} <small>(locked)</small>
+                {% elif current_user.role != 'admin' and r.emp.id == current_user.employee_id %}
+                {{ r.shift }}
+                {% else %}
+                <select name="c-{{ r.emp.id }}-{{ r.date.isoformat() }}" class="sched-pick" data-old="{{ r.shift }}">
+                    <option value="" {% if not r.shift %}selected{% endif %}>-</option>
+                    {% for c in choices %}
+                    <option value="{{ c }}" {% if r.shift==c %}selected{% endif %}>{{ c }}</option>
+                    {% endfor %}
+                </select>
+                {% endif %}
+            </td>
+            <td>{{ r['in'].strftime('%b %d %H:%M') if r['in'] else '' }}</td>
+            <td>{{ r.out.strftime('%b %d %H:%M') if r.out else '' }}</td>
+            <td>{{ r.hours or '' }}</td>
+            <td class="{{ 'bad' if r.late }}">{{ r.late or '' }}</td>
+            <td>
+                {{ r.remark }}
+                {% if r.cleared %}<br><span class="cleared">Points cleared</span>{% endif %}
+            </td>
+            <td class="{{ 'bad' if r.points }}">{{ '%g' % r.points if r.points else '' }}</td>
+            {% if r.dismissal %}
+            <td class="dismissal">{{ '%g' % r.balance }} &middot; FOR DISMISSAL</td>
+            {% else %}
+            <td><strong>{{ '%g' % r.balance if r.balance else '0' }}</strong></td>
+            {% endif %}
+            <td>{{ r.clears_on.strftime('%b %d, %Y') if r.clears_on else '' }}</td>
+        </tr>
+        {% else %}
+        <tr>
+            <td colspan="13">Nothing found. Try a wider date range or a shorter name.</td>
+        </tr>
+        {% endfor %}
+    </table>
+    <p><button type="submit">Save changes</button></p>
+</form>
+
+<script>
+    // Turn a cell blue when its dropdown is changed.
+    document.querySelectorAll(".sched-pick").forEach(function (sel) {
+        sel.addEventListener("change", function () {
+            sel.classList.toggle("changed", sel.value !== sel.dataset.old);
+        });
+    });
+    // Only send the dropdowns that were changed.
+    document.getElementById("sched-form").addEventListener("submit", function () {
+        document.querySelectorAll(".sched-pick").forEach(function (sel) {
+            if (sel.value === sel.dataset.old) sel.disabled = true;
+        });
+    });
+</script>
+{% endblock %}

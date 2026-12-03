@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Attendance report</h1>
+
+<p>
+    <a href="{{ url_for('report_list', start=prev.isoformat(), group=group) }}">&laquo; Prev cutoff</a>
+    <strong style="margin:0 15px;">{{ start.strftime('%b %d') }} - {{ end.strftime('%b %d, %Y') }}</strong>
+    <a href="{{ url_for('report_list', start=nxt.isoformat(), group=group) }}">Next cutoff &raquo;</a>
+    <a href="{{ url_for('report_list', group=group) }}" style="margin-left:20px;">This cutoff</a>
+    <a href="{{ url_for('report_export', start=start.isoformat(), group=group) }}" style="margin-left:20px;">Download
+        Excel</a>
+</p>
+
+{% if groups|length > 1 %}
+<form method="get" class="group-filter">
+    <input type="hidden" name="start" value="{{ start.isoformat() }}">
+    <strong>Show:</strong>
+    <label><input type="radio" name="group" value="all" {% if group=='all' %}checked{% endif %}
+            onchange="this.form.submit()"> All</label>
+    {% for g in groups %}
+    <label><input type="radio" name="group" value="{{ g }}" {% if group==g %}checked{% endif %}
+            onchange="this.form.submit()"> {{ g }}</label>
+    {% endfor %}
+</form>
+{% endif %}
+
+<table class="report">
+    <tr>
+        <th>Employee</th>
+        <th>Position</th>
+        <th>Days worked</th>
+        <th>Hours</th>
+        <th>Lates</th>
+        <th>Late mins</th>
+        <th>Absent / No time-in</th>
+        <th>No time-out</th>
+        <th>Leaves</th>
+    </tr>
+    {% for s in rows %}
+    <tr>
+        <td><a href="{{ url_for('report_detail', emp_id=s.emp.id, start=start.isoformat()) }}">
+                {{ s.emp.last_name }}, {{ s.emp.first_name }}</a></td>
+        <td><small>{{ s.emp.position or '' }}</small></td>
+        <td>{{ s.worked }}</td>
+        <td>{{ s.hours }}</td>
+        <td class="{{ 'bad' if s.lates }}">{{ s.lates }}</td>
+        <td class="{{ 'bad' if s.late_minutes }}">{{ s.late_minutes }}</td>
+        <td class="{{ 'bad' if s.absent }}">{{ s.absent }}</td>
+        <td class="{{ 'bad' if s.no_out }}">{{ s.no_out }}</td>
+        <td>{{ s.leaves }}</td>
+    </tr>
+    {% else %}
+    <tr>
+        <td colspan="9">No employees to show.</td>
+    </tr>
+    {% endfor %}
+</table>
+{% endblock %}

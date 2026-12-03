@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>User accounts</h1>
+<p><a href="{{ url_for('user_add') }}">+ Add user</a></p>
+<table>
+    <tr>
+        <th>Username</th>
+        <th>Role</th>
+        <th>Linked employee</th>
+        <th>Actions</th>
+    </tr>
+    {% for u in users %}
+    <tr>
+        <td>{{ u.username }}</td>
+        <td>{{ u.role }}</td>
+        <td>{% if u.employee %}{{ u.employee.employee_no }} - {{ u.employee.last_name }}, {{ u.employee.first_name }}{%
+            else %}-{% endif %}</td>
+        <td>
+            <a href="{{ url_for('user_edit', user_id=u.id) }}">Edit</a>
+            {% if u.id != current_user.id %}
+            <form method="post" action="{{ url_for('user_delete', user_id=u.id) }}" style="display:inline"
+                onsubmit="return confirm('Delete user {{ u.username }}?');">
+                <button type="submit">Delete</button>
+            </form>
+            {% endif %}
+        </td>
+    </tr>
+    {% endfor %}
+</table>
+{% endblock %}

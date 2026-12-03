@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Edit schedule</h1>
+<p><strong>{{ days[0].strftime('%b %d') }} - {{ days[-1].strftime('%b %d, %Y') }}</strong>
+    &middot; Change any cells, then click <strong>Save changes</strong> at the bottom.
+    Approved swaps and approved leaves are locked. Change them through the Leave Queue.</p>
+
+<form method="post">
+    <input type="hidden" name="start" value="{{ days[0].isoformat() }}">
+    <input type="hidden" name="group" value="{{ group }}">
+
+    <table class="schedule">
+        <tr>
+            <th>Employee</th>
+            <th>Position</th>
+            {% for d in days %}
+            <th class="{{ 'today' if d == today }}">{{ d.strftime('%a') }}<br>{{ d.strftime('%b %d') }}</th>
+            {% endfor %}
+        </tr>
+        {% for e in employees %}
+        <tr>
+            <td>{{ e.last_name }}, {{ e.first_name }}</td>
+            <td><small>{{ e.position or '' }}</small></td>
+            {% for d in days %}
+            {% set s = grid.get((e.id, d)) %}
+            {% set lv = on_leave.get((e.id, d)) %}
+            {% if s and s.note %}
+            <td class="{{ 'off' if s.shift == 'OFF' }}">
+                {{ s.shift }}<br><small class="status-pending">{{ s.note }} (locked)</small>
+            </td>
+            {% elif lv and lv.status == 'approved' %}
+            <td class="leave">
+                {{ lv.leave_type }}<br><small>{{ s.shift if s else '' }} (locked)</small>
+            </td>
+            {% else %}
+            <td class="{{ 'off' if s and s.shift == 'OFF' }}">
+                <select name="c-{{ e.id }}-{{ d.isoformat() }}">
+                    <option value="" {% if not s %}selected{% endif %}>-</option>
+                    {% for c in choices %}
+                    <option value="{{ c }}" {% if s and s.shift==c %}selected{% endif %}>{{ c }}</option>
+                    {% endfor %}
+                </select>
+                {% if lv %}<br><small>{{ lv.leave_type }} {{ lv.status }}</small>{% endif %}
+            </td>
+            {% endif %}
+            {% endfor %}
+        </tr>
+        {% else %}
+        <tr>
+            <td colspan="9">No employees you can edit.</td>
+        </tr>
+        {% endfor %}
+    </table>
+
+    <p>
+        <button type="submit">Save changes</button>
+        <a href="{{ url_for('schedule_view', start=days[0].isoformat(), group=group) }}"
+            style="margin-left:15px;">Cancel</a>
+    </p>
+</form>
+{% endblock %}

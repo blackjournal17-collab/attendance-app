@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <title>Attendance App</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+        }
+
+        nav {
+            background: #1e3a5f;
+            padding: 12px 20px;
+        }
+
+        nav a {
+            color: white;
+            margin-right: 15px;
+            text-decoration: none;
+        }
+
+        main {
+            padding: 20px;
+        }
+
+        table {
+            border-collapse: collapse;
+            width: 100%;
+        }
+
+        th,
+        td {
+            border: 1px solid #ccc;
+            padding: 8px;
+            text-align: left;
+        }
+
+        th {
+            background: #f0f0f0;
+        }
+
+        .status-pending {
+            color: #b26a00;
+            font-weight: bold;
+        }
+
+        .status-approved {
+            color: #1d6b32;
+            font-weight: bold;
+        }
+
+        .status-rejected {
+            color: #8a1f1f;
+            font-weight: bold;
+        }
+
+        .status-cancelled {
+            color: #888;
+        }
+
+        .calendar td {
+            vertical-align: top;
+            height: 95px;
+            width: 14%;
+        }
+
+        .calendar .other-month {
+            background: #f7f7f7;
+            color: #aaa;
+        }
+
+        .calendar .today {
+            outline: 3px solid #1e3a5f;
+            outline-offset: -3px;
+        }
+
+        .day-num {
+            font-weight: bold;
+            margin-bottom: 4px;
+        }
+
+        .chip {
+            display: block;
+            font-size: 12px;
+            padding: 2px 6px;
+            margin-bottom: 3px;
+            border-radius: 4px;
+        }
+
+        .chip.legend {
+            display: inline-block;
+        }
+
+        .chip.approved {
+            background: #e2f5e6;
+            color: #1d6b32;
+        }
+
+        .chip.pending {
+            background: #fff4e0;
+            color: #b26a00;
+            border: 1px dashed #b26a00;
+        }
+
+        .group-filter {
+            background: #f0f4f8;
+            padding: 8px 12px;
+            border-radius: 6px;
+            margin-bottom: 10px;
+        }
+
+        .group-filter label {
+            margin-right: 14px;
+            cursor: pointer;
+        }
+
+        .schedule th.today {
+            background: #dbe7f5;
+
+            .schedule select {
+                font-size: 12px;
+                padding: 2px;
+            }
+        }
+
+        .schedule td {
+            text-align: center;
+            white-space: nowrap;
+
+            .schedule select {
+                font-size: 12px;
+                padding: 2px;
+            }
+        }
+
+        .schedule td:first-child,
+        .schedule td:nth-child(2) {
+            text-align: left;
+
+            .schedule select {
+                font-size: 12px;
+                padding: 2px;
+            }
+        }
+
+        .schedule td.off {
+            background: #fff3b0;
+            color: #7a5c00;
+            font-weight: bold;
+
+            .schedule select {
+                font-size: 12px;
+                padding: 2px;
+            }
+        }
+
+        .schedule td.leave {
+            background: #e2f5e6;
+            color: #1d6b32;
+            font-weight: bold;
+
+            .schedule select {
+                font-size: 12px;
+                padding: 2px;
+            }
+        }
+
+        .schedule td.leave-pending {
+            background: #fff4e0;
+            color: #b26a00;
+            font-weight: bold;
+            border: 1px dashed #b26a00;
+
+            .schedule select {
+                font-size: 12px;
+                padding: 2px;
+            }
+        }
+
+        .schedule tr.me td {
+            border-top: 2px solid #1e3a5f;
+            border-bottom: 2px solid #1e3a5f;
+
+            .schedule select {
+                font-size: 12px;
+                padding: 2px;
+            }
+        }
+
+        .status-waiting_partner {
+            color: #b26a00;
+            font-weight: bold;
+        }
+
+        .status-declined {
+            color: #888;
+        }
+
+        .report td {
+            white-space: nowrap;
+        }
+
+        .report td.bad {
+            color: #b00020;
+            font-weight: bold;
+        }
+
+        .report tr.off td {
+            background: #fff3b0;
+            color: #7a5c00;
+        }
+
+        .report tr.leave td {
+            background: #e2f5e6;
+            color: #1d6b32;
+        }
+
+        .report tr.absent td {
+            background: #ffe3ec;
+            color: #a3004a;
+        }
+
+        .shift-add {
+            margin: 15px 0;
+        }
+
+        .shift-add label {
+            margin-right: 10px;
+        }
+
+        .log-filter {
+            margin: 15px 0;
+        }
+
+        .log-filter label {
+            margin-right: 10px;
+        }
+
+        .report td.dismissal {
+            background: #b00020 !important;
+            color: #fff !important;
+            font-weight: bold;
+        }
+
+        .report .cleared {
+            color: #1d6b32;
+            font-weight: bold;
+            font-size: 12px;
+        }
+
+        .report select.sched-pick {
+            font-size: 12px;
+            padding: 1px;
+        }
+
+        .report select.changed {
+            background: #dbe7f5;
+            border: 2px solid #1e3a5f;
+            font-weight: bold;
+        }
+
+        .points-box {
+            display: inline-block;
+            padding: 6px 12px;
+            background: #f0f4f8;
+            border-left: 4px solid #1e3a5f;
+        }
+
+        .points-box.dismissal {
+            background: #b00020;
+            color: #fff;
+            border-left-color: #600010;
+        }
+    </style>
+</head>
+
+<body>
+    <nav>
+        {% if current_user.is_authenticated %}
+        <a href="{{ url_for('home') }}">Home</a>
+        {% if current_user.employee %}
+        <a href="{{ url_for('swap_list') }}">Swaps</a>
+        <a href="{{ url_for('leave_mine') }}">My Leaves</a>
+        <a href="{{ url_for('report_detail', emp_id=current_user.employee_id) }}">My Attendance</a>
+        {% endif %}
+        <a href="{{ url_for('leave_calendar') }}">Leave Calendar</a>
+        <a href="{{ url_for('schedule_view') }}">Schedule</a>
+        {% if current_user.role in ['admin', 'manager'] %}
+        <a href="{{ url_for('employee_list') }}">Employees</a>
+        <a href="{{ url_for('attendance_import') }}">Import</a>
+        <a href="{{ url_for('report_list') }}">Reports</a>
+        <a href="{{ url_for('report_daily') }}">Daily Attendance</a>
+        <a href="{{ url_for('shift_list') }}">Shifts</a>
+        <a href="{{ url_for('leave_queue') }}">Leave Queue
+            {% if pending_count %} ({{ pending_count }}){% endif %}</a>
+        {% endif %}
+        {% if current_user.role == 'admin' %}
+        <a href="{{ url_for('user_list') }}">Users</a>
+        {% endif %}
+        <span style="float:right; color:white;">
+            {{ current_user.username }} ({{ current_user.role }})
+            <a href="{{ url_for('logout') }}">Logout</a>
+            <a href="{{ url_for('change_password') }}">Change password</a>
+        </span>
+        {% endif %}
+    </nav>
+    <main>
+        {% for message in get_flashed_messages() %}
+        <p style="background:#fde2e2; color:#8a1f1f; padding:8px;">{{ message }}</p>
+        {% endfor %}
+        {% block content %}{% endblock %}
+    </main>
+    <script>
+        // Add the CSRF security token to every POST form on the page.
+        document.querySelectorAll("form").forEach(function (form) {
+            if ((form.getAttribute("method") || "").toLowerCase() !== "post") return;
+            var token = document.createElement("input");
+            token.type = "hidden";
+            token.name = "csrf_token";
+            token.value = "{{ csrf_token() }}";
+            form.appendChild(token);
+        });
+    </script>
+</body>
+
+</html>

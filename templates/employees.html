@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Employees</h1>
+{% if can_add %}
+<p><a href="{{ url_for('employee_add') }}">+ Add employee</a>
+    {% if current_user.role == 'admin' %}
+    <a href="{{ url_for('employee_import') }}" style="margin-left:15px;">Import from Excel</a>
+    {% endif %}
+</p>
+{% endif %}
+<table>
+    <tr>
+        <th>Employee No.</th>
+        <th>Name</th>
+        <th>Department</th>
+        <th>Position</th>
+        <th>Supervisor (1st)</th>
+        <th>Final approver</th>
+        <th>Actions</th>
+    </tr>
+    {% for emp in employees %}
+    <tr>
+        <td>{{ emp.employee_no }}</td>
+        <td>{{ emp.last_name }}, {{ emp.first_name }}</td>
+        <td>{{ emp.department or '' }}</td>
+        <td>{{ emp.position or '' }}</td>
+        <td>{{ emp.supervisor.first_name ~ ' ' ~ emp.supervisor.last_name if emp.supervisor else '-' }}</td>
+        <td>{{ emp.final_approver.first_name ~ ' ' ~ emp.final_approver.last_name if emp.final_approver else 'auto' }}
+        </td>
+        <td>
+            <a href="{{ url_for('employee_edit', emp_id=emp.id) }}">Edit</a>
+            {% if current_user.role == 'admin' and emp.id != current_user.employee_id %}
+            <form method="post" action="{{ url_for('employee_delete', emp_id=emp.id) }}" style="display:inline"
+                onsubmit="return confirm('Delete this employee?');">
+                <button type="submit">Delete</button>
+            </form>
+            {% endif %}
+        </td>
+    </tr>
+    {% else %}
+    <tr>
+        <td colspan="7">No employees yet.</td>
+    </tr>
+    {% endfor %}
+</table>
+{% endblock %}

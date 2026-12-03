@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Welcome, {{ current_user.username }}</h1>
+
+{% if emp %}
+<h2>Today</h2>
+{% if current %}
+<p>Clocked in since <strong>{{ current.clock_in.strftime('%a %b %d, %I:%M %p') }}</strong>.</p>
+<form method="post" action="{{ url_for('clock_out') }}">
+    <button type="submit" class="big red">Clock Out</button>
+</form>
+{% elif today_record %}
+{% if today_record.status %}
+<p>Today is marked as <strong>{{ today_record.status }}</strong>.</p>
+{% else %}
+<p>Done for today 👋</p>
+{% endif %}
+{% else %}
+<p>You haven't clocked in yet.</p>
+<form method="post" action="{{ url_for('clock_in') }}">
+    <button type="submit" class="big green">Clock In</button>
+</form>
+{% endif %}
+
+<h2>My last 7 days</h2>
+<table>
+    <tr>
+        <th>Date</th>
+        <th>Clock in</th>
+        <th>Clock out</th>
+        <th>Hours</th>
+        <th>Status</th>
+    </tr>
+    {% for r in recent %}
+    <tr>
+        <td>{{ r.date.strftime('%a, %b %d %Y') }}</td>
+        <td>{{ r.clock_in.strftime('%I:%M %p') if r.clock_in else '-' }}</td>
+        <td>
+            {% if r.clock_out %}
+            {{ r.clock_out.strftime('%I:%M %p') }}{% if r.clock_out.date() != r.date %} <small>(next day)</small>{%
+            endif %}
+            {% else %}-{% endif %}
+        </td>
+        <td>{{ "%.2f"|format((r.clock_out - r.clock_in).total_seconds() / 3600) if r.clock_in and r.clock_out else '-'
+            }}</td>
+        <td>{{ r.status or '' }}</td>
+    </tr>
+    {% else %}
+    <tr>
+        <td colspan="5">No attendance yet.</td>
+    </tr>
+    {% endfor %}
+</table>
+{% else %}
+<p>Your account isn't linked to an employee, so there's nothing to clock in.</p>
+{% endif %}
+
+{% if current_user.role in ['admin', 'manager'] %}
+<p>Employees in database: {{ total }}</p>
+{% endif %}
+{% endblock %}

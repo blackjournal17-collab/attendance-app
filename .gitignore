@@ -1,0 +1,6 @@
+venv/
+instance/
+__pycache__/
+*.db
+*.xlsx
+.vscode/

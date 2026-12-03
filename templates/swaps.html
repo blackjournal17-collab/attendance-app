@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Swaps</h1>
+<p><a href="{{ url_for('swap_new') }}">+ Request a swap</a></p>
+
+<h2>Waiting for your answer</h2>
+<table>
+    <tr>
+        <th>Type</th>
+        <th>From</th>
+        <th>Date(s)</th>
+        <th>Reason</th>
+        <th>Answer</th>
+    </tr>
+    {% for s in for_me %}
+    <tr>
+        <td>{{ s.swap_type }}</td>
+        <td>{{ s.requester.first_name }} {{ s.requester.last_name }}</td>
+        <td>
+            {% if s.date2 %}
+            You get <strong>{{ s.date1.strftime('%a %b %d') }}</strong> OFF and work
+            <strong>{{ s.date2.strftime('%a %b %d') }}</strong>
+            {% else %}
+            Trade shifts on <strong>{{ s.date1.strftime('%a %b %d') }}</strong>
+            {% endif %}
+        </td>
+        <td>{{ s.reason or '' }}</td>
+        <td>
+            <form method="post" action="{{ url_for('swap_answer', swap_id=s.id) }}" style="display:inline">
+                <button type="submit" name="action" value="accept">Accept</button>
+                <button type="submit" name="action" value="decline">Decline</button>
+            </form>
+        </td>
+    </tr>
+    {% else %}
+    <tr>
+        <td colspan="5">Nothing waiting for you.</td>
+    </tr>
+    {% endfor %}
+</table>
+
+<h2>My swaps</h2>
+<table>
+    <tr>
+        <th>Type</th>
+        <th>With</th>
+        <th>Date(s)</th>
+        <th>Status</th>
+        <th>Filed</th>
+        <th></th>
+    </tr>
+    {% for s in mine %}
+    {% set other = s.partner if s.requester_id == current_user.employee_id else s.requester %}
+    <tr>
+        <td>{{ s.swap_type }}</td>
+        <td>{{ other.first_name }} {{ other.last_name }}</td>
+        <td>
+            {{ s.date1.strftime('%a %b %d') }}{% if s.date2 %} &harr; {{ s.date2.strftime('%a %b %d') }}{% endif %}
+        </td>
+        <td class="status-{{ s.status }}">
+            {{ s.status|replace('_', ' ') }}
+            {% if s.decided_by %}<br><small>by {{ s.decided_by.username }}</small>{% endif %}
+        </td>
+        <td>{{ s.filed_at.strftime('%b %d, %I:%M %p') }}</td>
+        <td>
+            {% if s.requester_id == current_user.employee_id and s.status in ['waiting_partner', 'pending'] %}
+            <form method="post" action="{{ url_for('swap_cancel', swap_id=s.id) }}" style="display:inline"
+                onsubmit="return confirm('Cancel this swap request?');">
+                <button type="submit">Cancel</button>
+            </form>
+            {% endif %}
+        </td>
+    </tr>
+    {% else %}
+    <tr>
+        <td colspan="6">No swaps yet.</td>
+    </tr>
+    {% endfor %}
+</table>
+{% endblock %}

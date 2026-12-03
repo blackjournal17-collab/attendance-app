@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Shifts</h1>
+<p>These shifts appear in the dropdown on <strong>Schedule &rarr; Edit this week</strong>.
+    Lengths include the 1-hour break.</p>
+
+<form method="post" class="shift-add">
+    <label>Start time
+        <input type="time" name="start" step="900" required>
+    </label>
+    <strong style="margin-left:10px;">Length:</strong>
+    {% for h in lengths %}
+    <label><input type="radio" name="hours" value="{{ h }}" {% if loop.first %}checked{% endif %}> {{ h }} hours</label>
+    {% endfor %}
+    <button type="submit">Add shift</button>
+</form>
+
+<table>
+    <tr>
+        <th>Shift</th>
+        <th>Start</th>
+        <th>End</th>
+        <th>Hours</th>
+        <th></th>
+    </tr>
+    {% for s, hours in rows %}
+    {% set times = s.code.split('-') %}
+    <tr>
+        <td><strong>{{ s.code }}</strong></td>
+        <td>{{ times[0][:2] }}:{{ times[0][2:] }}</td>
+        <td>{{ times[1][:2] }}:{{ times[1][2:] }}</td>
+        <td>{{ hours|int }}</td>
+        <td>
+            <form method="post" action="{{ url_for('shift_delete', shift_id=s.id) }}" style="display:inline;">
+                <button type="submit" onclick="return confirm('Remove {{ s.code }} from the list?');">Remove</button>
+            </form>
+        </td>
+    </tr>
+    {% else %}
+    <tr>
+        <td colspan="5">No shifts yet. Add your first one above.</td>
+    </tr>
+    {% endfor %}
+</table>
+{% endblock %}

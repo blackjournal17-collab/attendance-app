@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Request a swap</h1>
+<form method="post">
+    <p><strong>Type</strong><br>
+        <label><input type="radio" name="kind" value="SS" checked> Swap Shift (trade shifts on one day)</label><br>
+        <label><input type="radio" name="kind" value="SO"> Swap Off (trade rest days)</label>
+    </p>
+    <p><label>Swap with (same position)<br>
+            <select name="partner_id" required>
+                {% for p in partners %}
+                <option value="{{ p.id }}">{{ p.last_name }}, {{ p.first_name }}</option>
+                {% endfor %}
+            </select>
+        </label></p>
+    <p><label>Date (Swap Shift) / <strong>your</strong> OFF day you'll work (Swap Off)<br>
+            <input type="date" name="date1" required></label></p>
+    <p><label><strong>Their</strong> OFF day you'll take (Swap Off only)<br>
+            <input type="date" name="date2"></label></p>
+    <p><label>Reason<br><textarea name="reason" rows="2" cols="40" maxlength="255"></textarea></label></p>
+    <button type="submit">Send request</button>
+    <a href="{{ url_for('swap_list') }}">Back</a>
+</form>
+<p><small>Tip: check the <a href="{{ url_for('schedule_view') }}">Schedule</a> first to find a good partner and dates.
+        Filed less than 5 days before the swap date, it becomes USS / USO.</small></p>
+{% endblock %}

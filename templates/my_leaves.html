@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>My leaves</h1>
+
+{% if balances %}
+<h2>My leave credits</h2>
+<table style="width:auto">
+    <tr>
+        <th>Leave</th>
+        <th>Period</th>
+        <th>Used</th>
+        <th>Left</th>
+    </tr>
+    {% for pool, limit, left, p_start, p_end in balances %}
+    <tr>
+        <td>{{ pool }}{% if pool == 'VL' %} (incl. UVL){% endif %}</td>
+        <td>{{ p_start.strftime('%b %d, %Y') }} - {{ p_end.strftime('%b %d, %Y') }}</td>
+        <td>{{ limit - left }} of {{ limit }}</td>
+        <td><strong>{{ left if left > 0 else 0 }}</strong></td>
+    </tr>
+    {% endfor %}
+</table>
+{% endif %}
+
+<p><a href="{{ url_for('leave_file') }}">+ File a leave</a></p>
+<table>
+    <tr>
+        <th>Type</th>
+        <th>Date</th>
+        <th>Reason</th>
+        <th>Status</th>
+        <th>Filed</th>
+        <th></th>
+    </tr>
+    {% for lv in leaves %}
+    <tr>
+        <td>{{ lv.leave_type }}</td>
+        <td>{{ lv.start_date.strftime('%a, %b %d, %Y') }}</td>
+        <td>{{ lv.reason or '' }}</td>
+        <td class="status-{{ lv.status }}">
+            {{ lv.status }}
+            {% if lv.status == 'pending' %}<br><small>waiting for {{ 'team leader' if lv.stage == 'first' else 'final
+                approval' }}</small>{% endif %}
+            {% if lv.change_type == 'cancel' %}<br><small class="status-pending">cancel requested</small>{% endif %}
+            {% if lv.change_type == 'move' %}<br><small class="status-pending">move to {{ lv.new_date.strftime('%b %d')
+                }} requested</small>{% endif %}
+            {% if lv.first_by %}<br><small>1st OK: {{ lv.first_by.username }}</small>{% endif %}
+            {% if lv.decided_by %}<br><small>by {{ lv.decided_by.username }}</small>{% endif %}
+        </td>
+        <td>{{ lv.filed_at.strftime('%b %d, %I:%M %p') }}</td>
+        <td>
+            {% if can_change(lv) %}
+            <a href="{{ url_for('leave_move', leave_id=lv.id) }}">Move</a>
+            <form method="post" action="{{ url_for('leave_cancel', leave_id=lv.id) }}" style="display:inline"
+                onsubmit="return confirm('Cancel this day?');">
+                <button type="submit">Cancel</button>
+            </form>
+            {% endif %}
+        </td>
+    </tr>
+    {% else %}
+    <tr>
+        <td colspan="6">No leaves filed yet.</td>
+    </tr>
+    {% endfor %}
+</table>
+{% endblock %}

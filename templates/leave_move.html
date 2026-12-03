@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Move leave</h1>
+<p>
+    <strong>{{ leave.leave_type }}</strong> on <strong>{{ leave.start_date.strftime('%a, %b %d, %Y') }}</strong>
+    (<span class="status-{{ leave.status }}">{{ leave.status }}</span>)
+</p>
+{% if leave.status == 'approved' %}
+<p><small>This leave is already approved, so moving it needs your approver's OK.
+        Until then, it stays on the original date.</small></p>
+{% endif %}
+<form method="post">
+    <p><label>New date<br><input type="date" name="new_date" required></label></p>
+    <button type="submit">Move</button>
+    <a href="{{ url_for('leave_mine') }}">Back</a>
+</form>
+{% endblock %}
