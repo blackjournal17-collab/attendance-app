@@ -41,6 +41,7 @@
         {% for d in days %}
         {% set s = grid.get((e.id, d)) %}
         {% set lv = on_leave.get((e.id, d)) %}
+        {% set code = codes.get((e.id, d)) %}
         {% if lv and lv.status == 'approved' %}
         <td class="leave">
             {{ lv.leave_type }}
@@ -50,6 +51,11 @@
         <td class="leave-pending">
             {{ lv.leave_type }} <small>pending</small>
             {% if s %}<br><small>{{ s.shift }}</small>{% endif %}
+        </td>
+        {% elif code %}
+        <td class="{{ 'absent' if code in absent_codes else 'leave' }}">
+            {{ code }}
+            {% if s %}<br><small><s>{{ s.shift }}</s></small>{% endif %}
         </td>
         {% else %}
         <td class="{{ 'off' if s and s.shift == 'OFF' }}">

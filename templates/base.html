@@ -5,6 +5,20 @@
     <meta charset="UTF-8">
     <title>Attendance App</title>
     <style>
+        th {
+            position: sticky !important;
+            top: 0;
+            z-index: 5;
+            background: #f0f0f0;
+            box-shadow: 0 1px 0 #ccc;
+        }
+
+        .table-scroll {
+            max-height: 75vh;
+            overflow: auto;
+            border: 1px solid #ccc;
+        }
+
         body {
             font-family: Arial, sans-serif;
             margin: 0;
@@ -118,53 +132,33 @@
 
         .schedule th.today {
             background: #dbe7f5;
-
-            .schedule select {
-                font-size: 12px;
-                padding: 2px;
-            }
         }
 
         .schedule td {
             text-align: center;
             white-space: nowrap;
-
-            .schedule select {
-                font-size: 12px;
-                padding: 2px;
-            }
         }
 
         .schedule td:first-child,
         .schedule td:nth-child(2) {
             text-align: left;
+        }
 
-            .schedule select {
-                font-size: 12px;
-                padding: 2px;
-            }
+        .schedule tr.me td {
+            border-top: 2px solid #1e3a5f;
+            border-bottom: 2px solid #1e3a5f;
         }
 
         .schedule td.off {
             background: #fff3b0;
             color: #7a5c00;
             font-weight: bold;
-
-            .schedule select {
-                font-size: 12px;
-                padding: 2px;
-            }
         }
 
         .schedule td.leave {
             background: #e2f5e6;
             color: #1d6b32;
             font-weight: bold;
-
-            .schedule select {
-                font-size: 12px;
-                padding: 2px;
-            }
         }
 
         .schedule td.leave-pending {
@@ -172,22 +166,20 @@
             color: #b26a00;
             font-weight: bold;
             border: 1px dashed #b26a00;
-
-            .schedule select {
-                font-size: 12px;
-                padding: 2px;
-            }
         }
 
-        .schedule tr.me td {
-            border-top: 2px solid #1e3a5f;
-            border-bottom: 2px solid #1e3a5f;
-
-            .schedule select {
-                font-size: 12px;
-                padding: 2px;
-            }
+        .schedule td.absent {
+            background: #ffe3ec;
+            color: #a3004a;
+            font-weight: bold;
         }
+
+        .schedule select {
+            font-size: 12px;
+            padding: 2px;
+        }
+
+
 
         .status-waiting_partner {
             color: #b26a00;
@@ -321,6 +313,16 @@
             token.name = "csrf_token";
             token.value = "{{ csrf_token() }}";
             form.appendChild(token);
+        });
+        // Put every table in its own scroll box so the header row stays visible.
+        // The Leave Calendar is skipped because it's a month grid, not a list.
+        document.querySelectorAll("table").forEach(function (t) {
+            if (t.classList.contains("calendar")) return;
+            if (t.parentElement.classList.contains("table-scroll")) return;  // already wrapped
+            var box = document.createElement("div");
+            box.className = "table-scroll";
+            t.parentNode.insertBefore(box, t);
+            box.appendChild(t);
         });
     </script>
 </body>

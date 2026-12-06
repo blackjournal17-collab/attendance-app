@@ -549,6 +549,7 @@ def cutoff_period(d):
 
 LATE_GRACE_MINUTES = 0                  # e.g. 5 = up to 5 minutes late is OK
 ABSENT_CODES = {"UA", "DA", "ABSENT", "NCNS"}   # status codes that count as absent
+LEAVE_CODES = {"VL", "SL", "SPL", "BL", "VLOP", "SLOP", "UVL", "CTO", "UCTO", "PTO", "AA"}
 
 
 def attendance_rows(emp, start, end):
@@ -1298,6 +1299,94 @@ def save_shift(emp, day, shift):
     s.shift = shift
     return "updated"
 
+AMPM_RE = re.compile(r"(\d{1,2})(?::(\d{2}))?\s*(AM|PM|NN|MN)")
+
+
+def roster_shift(text):
+    """'11PM-8AM' -> '2300-0800', 'EI 11:30AM-8:30PM' -> '1130-2030'. '' if it isn't a time."""
+    found = AMPM_RE.findall(str(text or "").upper())
+    if len(found) != 2:
+        return ""                      # blank, or notes like 'WOD 6/13'
+    parts = []
+    for hour, minute, ampm in found:
+        hour = int(hour) % 12          # 12AM/12MN -> 0
+        if ampm in ("PM", "NN"):
+            hour += 12                 # 12NN/12PM -> 12, 9PM -> 21
+        parts.append(f"{hour:02d}{int(minute or 0):02d}")
+    return "-".join(parts)
+
+
+def roster_date(value):
+    """A date in the roster's date row: a real Excel date, or text like '26-Sep'."""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    today = now_ph().date()
+    try:
+        d = datetime.strptime(f"{str(value).strip()}-{today.year}", "%d-%b-%Y").date()
+    except ValueError:
+        return None
+    if d > today + timedelta(days=60):          # e.g. '26-Dec' read in January
+        d = d.replace(year=today.year - 1)
+    return d
+
+
+def roster_rows(ws):
+    """Reads the payroll roster: 2 rows per employee (punch on top, schedule below).
+    Gives back the same (emp_no, date, schedule, punch) the normal upload uses."""
+    grid = [list(r) for r in ws.iter_rows(values_only=True)]
+    grid.append([])                                  # so the last employee has a row "below"
+
+    # 1) the header row is the first row with 5 or more dates in it
+    head = next((i for i, r in enumerate(grid[:40])
+                 if sum(1 for v in r if roster_date(v)) >= 5), None)
+    if head is None:
+        flash("Couldn't find the row with the dates (like 26-Sep, 27-Sep...).")
+        return
+    header = [str(v or "").strip().lower() for v in grid[head]]
+    date_cols = {c: roster_date(v) for c, v in enumerate(grid[head]) if roster_date(v)}
+    name_col = next((c for c, h in enumerate(header) if "name" in h), 1)
+    no_col = next((c for c, h in enumerate(header) if "control" in h or "emp" in h), 3)
+
+    employees = Employee.query.all()
+    by_no = {e.employee_no: e for e in employees}
+    by_name = {f"{e.last_name}, {e.first_name}".upper(): e for e in employees}
+
+    # 2) every row with a name is an employee's top row; the row under it is the schedule
+    for i in range(head + 1, len(grid) - 1):
+        top, below = grid[i], grid[i + 1]
+        name = str(top[name_col] or "").strip() if name_col < len(top) else ""
+        if not name:
+            continue
+
+        # find the employee: any number in the Control Number cell, else the name
+        emp = None
+        control = " ".join(str(r[no_col] or "") for r in (top, below) if no_col < len(r))
+        for part in re.split(r"[/\s,]+", control):
+            if part and clean_emp_no(part) in by_no:
+                emp = by_no[clean_emp_no(part)]
+                break
+        emp = emp or by_name.get(re.sub(r"\s+", " ", name.upper()))
+        emp_no = emp.employee_no if emp else f"{control.strip()} ({name})".strip()
+
+        for c, day in date_cols.items():
+            punch = top[c] if c < len(top) else None
+            sched = roster_shift(below[c] if c < len(below) else None)
+            if punch in (None, "") and not sched:
+                continue
+            yield i + 1, (emp_no, day, sched, punch)   # i + 1 = the Excel row number
+
+
+def import_rows(ws):
+    """Rows for the upload, from either layout."""
+    first = next(ws.iter_rows(min_row=1, max_row=1, max_col=1, values_only=True), (None,))[0]
+    if str(first or "").strip().lower().startswith("employee"):
+        # the usual 4 columns: Employee No | Date | Schedule | Punch
+        yield from enumerate(ws.iter_rows(min_row=2, max_col=4, values_only=True), start=2)
+    else:
+        yield from roster_rows(ws)
+
 
 @app.route("/attendance/import", methods=["GET", "POST"])
 @role_required("admin", "manager")
@@ -1319,8 +1408,7 @@ def attendance_import():
     sched_changed = 0
     errors = []
 
-    rows = ws.iter_rows(min_row=2, max_col=4, values_only=True)
-    for row_no, (emp_no, day, schedule, punch) in enumerate(rows, start=2):
+    for row_no, (emp_no, day, schedule, punch) in import_rows(ws):
         if not emp_no and not day:
             continue  # blank row
 
@@ -1330,6 +1418,8 @@ def attendance_import():
             continue
 
         day = parse_date(day) if day else None
+        if isinstance(day, datetime):
+            day = day.date()          # drop the time so it matches saved schedules
         if day is None:
             errors.append(f"Row {row_no}: can't read the Date")
             continue
@@ -1339,6 +1429,10 @@ def attendance_import():
         shift = str(schedule or "").upper().replace(" ", "")
         if not shift and punch == "OFF":
             shift = "OFF"
+            if shift and shift != "OFF" and shift in STATUS_CODES:
+                if not punch:
+                    punch = shift      # a code in the Schedule column counts as the day's code
+            shift = ""             # it's not a shift, so don't save it as one
         if shift:
             result = save_shift(emp, day, shift)
             if result in ("added", "updated"):
@@ -1666,6 +1760,17 @@ def leave_calendar():
     by_day = {}
     for lv in q.order_by(LeaveRequest.filed_at).all():
         by_day.setdefault(lv.start_date, []).append(lv)
+            # leave codes from the Excel upload, shown like approved leaves
+    filed = {(lv.employee_id, lv.start_date) for day_list in by_day.values() for lv in day_list}
+    aq = Attendance.query.filter(Attendance.date >= first_day, Attendance.date <= last_day,
+                                 Attendance.status.in_(LEAVE_CODES))
+    if ids is not None:
+        aq = aq.filter(Attendance.employee_id.in_(ids))
+    for a in aq.all():
+        if (a.employee_id, a.date) not in filed:
+            by_day.setdefault(a.date, []).append(SimpleNamespace(
+                employee=db.session.get(Employee, a.employee_id),
+                leave_type=a.status, status="approved"))
 
     prev_month = date(year, month, 1) - timedelta(days=1)
     next_month = (date(year, month, 28) + timedelta(days=4)).replace(day=1)
@@ -1702,11 +1807,15 @@ def schedule_view():
         LeaveRequest.start_date <= days[-1],
     ).all()
     on_leave = {(lv.employee_id, lv.start_date): lv for lv in leaves}
+    codes = {(a.employee_id, a.date): a.status for a in Attendance.query.filter(
+        Attendance.date >= days[0], Attendance.date <= days[-1],
+        Attendance.status.isnot(None), Attendance.status != "OFF")}
 
     return render_template(
         "schedule.html", days=days, employees=employees, grid=grid, today=today,
         prev=start - timedelta(days=7), nxt=start + timedelta(days=7),
         groups=visible_groups(current_user), group=group, on_leave=on_leave,
+        codes=codes, absent_codes=ABSENT_CODES,
     )
 
 
