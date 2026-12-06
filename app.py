@@ -16,6 +16,8 @@ import os
 import smtplib
 from email.message import EmailMessage
 from flask import Flask, render_template, request, redirect, url_for, flash, abort, send_file, session
+import os
+import secrets
 
 
 app = Flask(__name__)
@@ -250,7 +252,7 @@ def next_employee_no():
 STATUS_CODES = [
     "OFF", "SL", "VL", "SPL", "SLOP", "UA", "DA", "ABSENT", "SWAP",
     "LH", "SH", "CTO", "PTO", "GP", "OFFSET", "NO DUTY", "VIP DUTY",
-    "NCNS", "AA",
+    "NCNS", "AA", "EXTRA OFF"
 ]
 
 PUNCH_RE = re.compile(r"^(\d{4})-(\d{4})$")
@@ -302,10 +304,11 @@ LEAVE_TYPES = {
     "UCTO": "Unplanned Compensatory Time Off",
     "PTO": "Paid Time Off",
     "OFFSET": "Offset",
+    "EXTRA OFF": "Extra Off",
 }
 
 # which credit "pool" each leave type uses (types not listed = no limit)
-LEAVE_POOL = {"VL": "VL", "UVL": "VL", "SL": "SL", "SPL": "SPL", "BL": "BL"}
+LEAVE_POOL = {"VL": "VL", "UVL": "VL", "SL": "SL", "SPL": "SPL", "BL": "BL",}
 
 # max days per credit period for each pool
 LEAVE_LIMITS = {"VL": 10, "SL": 10, "SPL": 5, "BL": 5}
@@ -585,6 +588,17 @@ def attendance_rows(emp, start, end):
                 minutes = int((a.clock_in - datetime.combine(d, begins)).total_seconds() // 60)
                 if minutes > LATE_GRACE_MINUTES:
                     row["late"] = minutes
+            if a.status:   # a remark from the upload, like CTO-HD
+                row["remark"] = f"{a.status} / {row['remark']}" if row["remark"] else a.status
+                if re.split(r"[-\s/]", a.status)[0] in LEAVE_CODES:
+                    row["late"] = 0          # half-day leave: not late
+                parts = re.findall(r"\b(\d\d)(\d\d)-(\d\d)(\d\d)\b", a.status)
+                if len(parts) >= 2:          # broken schedule: add up each part, skip the gap
+                    total = 0
+                    for h1, m1, h2, m2 in parts:
+                        mins = (int(h2) * 60 + int(m2)) - (int(h1) * 60 + int(m1))
+                        total += mins if mins > 0 else mins + 24 * 60   # past midnight
+                    row["hours"] = round(total / 60, 2)
         elif lv:
             row["kind"], row["remark"] = "leave", lv.leave_type
         elif a and a.status:
@@ -1363,7 +1377,97 @@ def roster_rows(ws):
         # find the employee: any number in the Control Number cell, else the name
         emp = None
         control = " ".join(str(r[no_col] or "") for r in (top, below) if no_col < len(r))
-        for part in re.split(r"[/\s,]+", control):
+        whole = [str(r[no_col]).strip() for r in (top, below) if no_col < len(r) and r[no_col]]
+        for part in whole + re.split(r"[/\s,]+", control):
+            if part and clean_emp_no(part) in by_no:
+                emp = by_no[clean_emp_no(part)]
+                break
+        emp = emp or by_name.get(re.sub(r"\s+", " ", name.upper()))
+        emp_no = emp.employee_no if emp else f"{control.strip()} ({name})".strip()
+
+        for c, day in date_cols.items():
+            punch = top[c] if c < len(top) else None
+            sched = ""      # the schedule now comes from the weekly upload
+            if punch in (None, "") and not sched:
+                continue
+            yield i + 1, (emp_no, day, sched, punch)   # i + 1 = the Excel row number
+
+
+def import_rows(ws):
+    """Rows for the upload, from either layout."""
+    first = next(ws.iter_rows(min_row=1, max_row=1, max_col=1, values_only=True), (None,))[0]
+    if str(first or "").strip().lower().startswith("employee"):
+        # the usual 4 columns: Employee No | Date | Schedule | Punch
+        yield from enumerate(ws.iter_rows(min_row=2, max_col=4, values_only=True), start=2)
+    else:
+        yield from roster_rows(ws)
+
+AMPM_RE = re.compile(r"(\d{1,2})(?::(\d{2}))?\s*(AM|PM|NN|MN)")
+
+
+def roster_shift(text):
+    """'11PM-8AM' -> '2300-0800', 'EI 11:30AM-8:30PM' -> '1130-2030'. '' if it isn't a time."""
+    found = AMPM_RE.findall(str(text or "").upper())
+    if len(found) != 2:
+        return ""                      # blank, or notes like 'WOD 6/13'
+    parts = []
+    for hour, minute, ampm in found:
+        hour = int(hour) % 12          # 12AM/12MN -> 0
+        if ampm in ("PM", "NN"):
+            hour += 12                 # 12NN/12PM -> 12, 9PM -> 21
+        parts.append(f"{hour:02d}{int(minute or 0):02d}")
+    return "-".join(parts)
+
+
+def roster_date(value):
+    """A date in the roster's date row: a real Excel date, or text like '26-Sep'."""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    today = now_ph().date()
+    try:
+        d = datetime.strptime(f"{str(value).strip()}-{today.year}", "%d-%b-%Y").date()
+    except ValueError:
+        return None
+    if d > today + timedelta(days=60):          # e.g. '26-Dec' read in January
+        d = d.replace(year=today.year - 1)
+    return d
+
+
+def roster_rows(ws):
+    """Reads the payroll roster: 2 rows per employee (punch on top, schedule below).
+    Gives back the same (emp_no, date, schedule, punch) the normal upload uses."""
+    grid = [list(r) for r in ws.iter_rows(values_only=True)]
+    grid.append([])                                  # so the last employee has a row "below"
+
+    # 1) the header row is the first row with 5 or more dates in it
+    head = next((i for i, r in enumerate(grid[:40])
+                 if sum(1 for v in r if roster_date(v)) >= 5), None)
+    if head is None:
+        flash("Couldn't find the row with the dates (like 26-Sep, 27-Sep...).")
+        return
+    header = [str(v or "").strip().lower() for v in grid[head]]
+    date_cols = {c: roster_date(v) for c, v in enumerate(grid[head]) if roster_date(v)}
+    name_col = next((c for c, h in enumerate(header) if "name" in h), 1)
+    no_col = next((c for c, h in enumerate(header) if "control" in h or "emp" in h), 3)
+
+    employees = Employee.query.all()
+    by_no = {e.employee_no: e for e in employees}
+    by_name = {f"{e.last_name}, {e.first_name}".upper(): e for e in employees}
+
+    # 2) every row with a name is an employee's top row; the row under it is the schedule
+    for i in range(head + 1, len(grid) - 1):
+        top, below = grid[i], grid[i + 1]
+        name = str(top[name_col] or "").strip() if name_col < len(top) else ""
+        if not name:
+            continue
+
+        # find the employee: any number in the Control Number cell, else the name
+        emp = None
+        control = " ".join(str(r[no_col] or "") for r in (top, below) if no_col < len(r))
+        whole = [str(r[no_col]).strip() for r in (top, below) if no_col < len(r) and r[no_col]]
+        for part in whole + re.split(r"[/\s,]+", control):
             if part and clean_emp_no(part) in by_no:
                 emp = by_no[clean_emp_no(part)]
                 break
@@ -1386,7 +1490,6 @@ def import_rows(ws):
         yield from enumerate(ws.iter_rows(min_row=2, max_col=4, values_only=True), start=2)
     else:
         yield from roster_rows(ws)
-
 
 @app.route("/attendance/import", methods=["GET", "POST"])
 @role_required("admin", "manager")
@@ -1418,6 +1521,8 @@ def attendance_import():
             continue
 
         day = parse_date(day) if day else None
+        if isinstance(day, datetime):
+            day = day.date()          # drop the time so it matches saved schedules
         if isinstance(day, datetime):
             day = day.date()          # drop the time so it matches saved schedules
         if day is None:
@@ -1453,8 +1558,17 @@ def attendance_import():
         elif punch in STATUS_CODES:
             status = punch
         else:
-            errors.append(f"Row {row_no}: can't read Punch '{punch}'")
-            continue
+            # free text like 'CTO-HD // 0147-0603' or 'SWAP OFF W/ JHE': keep it as a remark
+            times = re.findall(r"\b(\d{4})-(\d{4})\b", punch)
+            if times:
+                try:
+                    clock_in, _ = parse_punch(day, "-".join(times[0]))
+                    _, clock_out = parse_punch(day, "-".join(times[-1]))
+                except ValueError:
+                    errors.append(f"Row {row_no}: impossible time in '{punch}'")
+                    continue
+            leftover = re.sub(r"\b\d{4}-\d{4}\b", "", punch).strip(" /-")
+            status = (leftover or punch)[:40]
 
         record = Attendance.query.filter_by(employee_id=emp.id, date=day).first()
         if record is None:
@@ -2236,24 +2350,82 @@ def text_cell(value):
     return str(value).strip() if value is not None else ""
 
 
+def employee_sheet(data):
+    wb = load_workbook(BytesIO(data), data_only=True)
+    return wb["EMPLOYEES"] if "EMPLOYEES" in wb.sheetnames else wb.worksheets[0]
+
+
+def name_key(last, first):
+    return (" ".join(last.upper().split()), " ".join(first.upper().split()))
+
+
+def employee_name_clashes(ws):
+    """Rows with a NEW Employee No whose name is already in the app under another number."""
+    numbers = {e.employee_no for e in Employee.query.all()}
+    by_name = {name_key(e.last_name, e.first_name): e for e in Employee.query.all()}
+    clashes = []
+    for row_no, row in enumerate(ws.iter_rows(min_row=2, max_col=10, values_only=True), start=2):
+        if not any(row):
+            continue
+        emp_no = clean_emp_no(row[0]) if row[0] is not None else ""
+        first, last = text_cell(row[1]), text_cell(row[2])
+        if not emp_no or emp_no in numbers or not first or not last:
+            continue
+        same = by_name.get(name_key(last, first))
+        if same is not None:
+            clashes.append({"row": row_no, "name": f"{first} {last}",
+                            "old": same.employee_no, "new": emp_no})
+    return clashes
+
+
+def pending_import_path(token):
+    return os.path.join(app.instance_path, f"emp_import_{token}.xlsx")
+
+
 @app.route("/employees/import", methods=["GET", "POST"])
 @role_required("admin")
 def employee_import():
     if request.method == "GET":
         return render_template("employee_import.html", columns=EMP_COLUMNS)
 
-    file = request.files.get("file")
     temp_password = request.form.get("temp_password", "")
-    if not file or not file.filename.lower().endswith(".xlsx"):
-        flash("Please choose an .xlsx file.")
-        return redirect(url_for("employee_import"))
     if len(temp_password) < 8:
         flash("The temporary password must be at least 8 characters.")
         return redirect(url_for("employee_import"))
 
-    wb = load_workbook(BytesIO(file.read()), data_only=True)
-    ws = wb["EMPLOYEES"] if "EMPLOYEES" in wb.sheetnames else wb.worksheets[0]
+    token = request.form.get("token", "")
+    if token:
+        # 2nd visit: you answered the "same person?" questions
+        if not re.fullmatch(r"[0-9a-f]{16}", token):
+            abort(400)
+        path = pending_import_path(token)
+        if not os.path.exists(path):
+            flash("That upload has expired. Please upload the file again.")
+            return redirect(url_for("employee_import"))
+        with open(path, "rb") as fh:
+            data = fh.read()
+        os.remove(path)
+        choices = {int(k[2:]): v for k, v in request.form.items() if k.startswith("c-")}
+    else:
+        # 1st visit: a new file
+        file = request.files.get("file")
+        if not file or not file.filename.lower().endswith(".xlsx"):
+            flash("Please choose an .xlsx file.")
+            return redirect(url_for("employee_import"))
+        data = file.read()
+        clashes = employee_name_clashes(employee_sheet(data))
+        if clashes:
+            # keep the file for a moment and ask first; nothing is saved yet
+            token = secrets.token_hex(8)
+            with open(pending_import_path(token), "wb") as fh:
+                fh.write(data)
+            return render_template("employee_import.html", columns=EMP_COLUMNS, clashes=clashes,
+                                   token=token, temp_password=temp_password)
+        choices = {}
+
+    ws = employee_sheet(data)
     by_no = {e.employee_no: e for e in Employee.query.all()}
+    by_name = {name_key(e.last_name, e.first_name): e for e in Employee.query.all()}
 
     added = updated = logins_added = 0
     errors = []
@@ -2282,6 +2454,19 @@ def employee_import():
             continue
 
         emp = by_no.get(emp_no)
+        choice = choices.get(row_no, "new")
+        if emp is None and choice == "skip":
+            errors.append(f"Row {row_no}: skipped {first} {last}, as you chose")
+            continue
+        if emp is None and choice == "renumber" and first and last:
+            same = by_name.get(name_key(last, first))
+            if same is not None:
+                errors.append(f"Row {row_no}: {first} {last} was {same.employee_no}, now {emp_no}")
+                by_no.pop(same.employee_no, None)
+                same.employee_no = emp_no
+                by_no[emp_no] = same
+                emp = same
+
         if emp is None:
             if not first or not last:
                 errors.append(f"Row {row_no}: a new employee needs a First and Last Name")
@@ -2344,9 +2529,145 @@ def employee_import():
     return render_template("employee_import.html", columns=EMP_COLUMNS, added=added,
                            updated=updated, logins_added=logins_added, errors=errors)
 
+
 # Create the tables if they don't exist yet
 with app.app_context():
     db.create_all()
+
+
+MAX_WEEK_UPLOAD_DAYS = 92
+WEEKDAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
+WEEK_TIME_RE = re.compile(r"(\d{1,2})(?::?(\d{2}))?(AM|PM|NN|MN)")
+
+
+def week_cell_shift(value, hours):
+    """'1045AM' + 9 hours -> '1045-1945'. 'OFF' -> 'OFF'. Blank -> None.
+    Raises ValueError if the cell can't be read."""
+    if value is None or str(value).strip() == "":
+        return None
+    if isinstance(value, datetime):
+        value = value.time()
+    if isinstance(value, time):
+        begins = value                                  # Excel saved it as a real time
+    else:
+        text = str(value).strip().upper().replace(" ", "")
+        if text in ("OFF", "RD"):
+            return "OFF"
+        if SHIFT_RE.match(text):
+            return text                                 # already a full shift like 1045-1945
+        m = WEEK_TIME_RE.fullmatch(text)
+        if not m:
+            raise ValueError
+        hour = int(m.group(1)) % 12
+        if m.group(3) in ("PM", "NN"):
+            hour += 12
+        begins = time(hour, int(m.group(2) or 0))
+    ends = (datetime.combine(date.today(), begins) + timedelta(hours=hours)).time()
+    return f"{begins:%H%M}-{ends:%H%M}"
+
+
+def match_employee(control, name, by_no, by_name):
+    """Find an employee from '7012 / 3040 / 50031' and/or 'PAWIG, JHEREMY'."""
+    for part in [control] + re.split(r"[/\s,]+", control):
+        if part and clean_emp_no(part) in by_no:
+            return by_no[clean_emp_no(part)]
+    return by_name.get(re.sub(r"\s+", " ", name.upper()))
+
+
+@app.route("/schedule/import-week", methods=["GET", "POST"])
+@role_required("admin", "manager")
+def schedule_week_import():
+    first, last = cutoff_period(now_ph().date())
+    form = {"start": first.isoformat(), "end": last.isoformat(), "hours": "9"}
+    if request.method == "GET":
+        return render_template("schedule_week_import.html", form=form, lengths=SHIFT_LENGTHS)
+
+    form = {k: request.form.get(k, form[k]) for k in form}
+    file = request.files.get("file")
+    try:
+        start = date.fromisoformat(form["start"])
+        end = date.fromisoformat(form["end"])
+        hours = int(form["hours"])
+    except ValueError:
+        flash("Please pick the dates and the shift length.")
+        return redirect(url_for("schedule_week_import"))
+    if not file or not file.filename.lower().endswith(".xlsx"):
+        flash("Please choose an .xlsx file.")
+        return redirect(url_for("schedule_week_import"))
+    if end < start:
+        start, end = end, start
+    if (end - start).days >= MAX_WEEK_UPLOAD_DAYS:
+        flash(f"Please pick at most {MAX_WEEK_UPLOAD_DAYS} days (about 3 months).")
+        return redirect(url_for("schedule_week_import"))
+
+    wb = load_workbook(BytesIO(file.read()), data_only=True)
+    ws = wb["SCHEDULE"] if "SCHEDULE" in wb.sheetnames else wb.worksheets[0]
+    grid = [list(r) for r in ws.iter_rows(values_only=True)]
+
+    # 1) the header row is the first row with MON, TUE, WED... in it
+    head, day_col = None, {}
+    for i, row in enumerate(grid[:30]):
+        found = {}
+        for c, v in enumerate(row):
+            word = str(v or "").strip().upper()[:3]
+            if word in WEEKDAYS:
+                found[WEEKDAYS.index(word)] = c        # 0 = Monday ... 6 = Sunday
+        if len(found) >= 5:
+            head, day_col = i, found
+            break
+    if head is None:
+        flash("Couldn't find the row with MON, TUE, WED... in it.")
+        return redirect(url_for("schedule_week_import"))
+    first_day_col = min(day_col.values())
+
+    employees = Employee.query.all()
+    by_no = {e.employee_no: e for e in employees}
+    by_name = {f"{e.last_name}, {e.first_name}".upper(): e for e in employees}
+    allowed = calendar_employee_ids(current_user, "all")   # None = everyone
+
+    days = [start + timedelta(days=n) for n in range((end - start).days + 1)]
+    counts = {"added": 0, "updated": 0, "same": 0}
+    people = 0
+    errors = []
+
+    # 2) every row with a name or number on the left is one employee's week
+    for i in range(head + 1, len(grid)):
+        row = grid[i]
+        left = [str(v).strip() for v in row[:first_day_col] if v is not None and str(v).strip()]
+        name = next((t for t in left if "," in t), "")
+        control = next((t for t in left if re.search(r"\d", t) and "," not in t), "")
+        if not name and not control:
+            continue                                    # title, totals or blank row
+        row_no = i + 1
+        emp = match_employee(control, name, by_no, by_name)
+        if emp is None:
+            errors.append(f"Row {row_no}: can't find {name or control} in Employees")
+            continue
+        if allowed is not None and emp.id not in allowed:
+            errors.append(f"Row {row_no}: {emp.first_name} {emp.last_name} isn't in your group")
+            continue
+        people += 1
+
+        for d in days:
+            c = day_col.get(d.weekday())
+            value = row[c] if c is not None and c < len(row) else None
+            try:
+                shift = week_cell_shift(value, hours)
+            except ValueError:
+                errors.append(f"Row {row_no}: can't read '{value}' under {WEEKDAYS[d.weekday()]}")
+                break                                   # one note per row is enough
+            if shift is None:
+                continue                                # blank cell: leave that day alone
+            result = save_shift(emp, d, shift)
+            if result in counts:
+                counts[result] += 1
+            else:
+                errors.append(f"Row {row_no}, {d:%b %d}: {result}")
+
+    db.session.commit()
+    return render_template("schedule_week_import.html", form=form, lengths=SHIFT_LENGTHS,
+                           counts=counts, people=people, days=len(days), errors=errors)
+
 
 if __name__ == "__main__":
     app.run(debug=True)

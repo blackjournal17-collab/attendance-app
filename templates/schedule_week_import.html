@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Upload weekly schedule</h1>
+<p>Use your weekly schedule sheet: one row per employee, with <strong>MON</strong> to <strong>SUN</strong> as column
+    headings.</p>
+<ul>
+    <li>The employee is found by the number on the left (like <code>7012 / 3040 / 50031</code>) or by the name
+        (<code>PAWIG, JHEREMY</code>).</li>
+    <li>Cells can be a start time (<code>1045AM</code>, <code>2PM</code>, <code>12NN</code>), a full shift
+        (<code>1045-1945</code>) or <code>OFF</code>. Blank cells are left as they are.</li>
+    <li>Each day in the date range gets its weekday's cell: every Monday gets the MON column, and so on.</li>
+    <li>Days with an approved leave or swap keep their shift.</li>
+</ul>
+
+<form method="post" enctype="multipart/form-data">
+    <p><input type="file" name="file" accept=".xlsx" required></p>
+    <p>
+        <label>From <input type="date" name="start" value="{{ form.start }}" required></label>
+        <label style="margin-left:10px;">To <input type="date" name="end" value="{{ form.end }}" required></label>
+        <label style="margin-left:10px;">Shift length
+            <select name="hours">
+                {% for h in lengths %}
+                <option value="{{ h }}" {% if form.hours==h|string %}selected{% endif %}>{{ h }} hours</option>
+                {% endfor %}
+            </select>
+        </label>
+    </p>
+    <button type="submit">Upload</button>
+</form>
+
+{% if counts is defined %}
+<h2>Result</h2>
+<p class="flash success">
+    {{ people }} employee(s), {{ days }} day(s).<br>
+    Schedule days added: {{ counts.added }}, changed: {{ counts.updated }}, already the same: {{ counts.same }}.
+</p>
+{% if errors %}
+<p class="flash message">{{ errors|length }} note(s):</p>
+<ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+{% endif %}
+<p><a href="{{ url_for('schedule_view') }}">Go to Schedule</a></p>
+{% endif %}
+{% endblock %}

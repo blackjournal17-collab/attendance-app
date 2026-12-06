@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Schedule</h1>
-
+{% if current_user.role in ['admin', 'manager'] %}
+<p><a href="{{ url_for('schedule_week_import') }}">Upload weekly schedule</a></p>
+{% endif %}
 <p>
     <a href="{{ url_for('schedule_view', start=prev.isoformat(), group=group) }}">&laquo; Prev week</a>
     <strong style="margin:0 15px;">{{ days[0].strftime('%b %d') }} - {{ days[-1].strftime('%b %d, %Y') }}</strong>
