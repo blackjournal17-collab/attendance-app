@@ -552,7 +552,7 @@ def cutoff_period(d):
 
 LATE_GRACE_MINUTES = 0                  # e.g. 5 = up to 5 minutes late is OK
 ABSENT_CODES = {"UA", "DA", "ABSENT", "NCNS"}   # status codes that count as absent
-LEAVE_CODES = {"VL", "SL", "SPL", "BL", "VLOP", "SLOP", "UVL", "CTO", "UCTO", "PTO", "AA"}
+LEAVE_CODES = {"VL", "SL", "SPL", "BL", "VLOP", "SLOP", "UVL", "CTO", "UCTO", "PTO", "AA","OFFSET", "EXTRA OFF","BROKEN SCHEDULE"}  # status codes that count as leave
 
 
 def attendance_rows(emp, start, end):
