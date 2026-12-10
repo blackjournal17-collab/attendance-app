@@ -59,12 +59,17 @@
                     {% elif current_user.role != 'admin' and r.emp.id == current_user.employee_id %}
                     {{ r.shift }}
                     {% else %}
-                    <select name="c-{{ r.emp.id }}-{{ r.date.isoformat() }}" class="sched-pick"
-                        data-old="{{ r.shift }}">
-                        <option value="" {% if not r.shift %}selected{% endif %}>-</option>
+                    {% set cur = r.remark if r.remark in leave_codes else r.shift %}
+                    <select name="c-{{ r.emp.id }}-{{ r.date.isoformat() }}" class="sched-pick" data-old="{{ cur }}">
+                        <option value="" {% if not cur %}selected{% endif %}>-</option>
                         {% for c in choices %}
-                        <option value="{{ c }}" {% if r.shift==c %}selected{% endif %}>{{ c }}</option>
+                        <option value="{{ c }}" {% if cur==c %}selected{% endif %}>{{ c }}</option>
                         {% endfor %}
+                        <optgroup label="Leave">
+                            {% for c in leave_codes %}
+                            <option value="{{ c }}" {% if cur==c %}selected{% endif %}>{{ c }}</option>
+                            {% endfor %}
+                        </optgroup>
                     </select>
                     {% endif %}
                 </td>

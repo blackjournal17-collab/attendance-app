@@ -771,6 +771,9 @@ def points_rows(emp, start, end):
             result.append(r)
     return result
 
+PICK_CODES = sorted(LEAVE_CODES | {"OFFSET"})     # codes you can pick in the Schedule dropdown
+
+
 def save_schedule_changes(form):
     """Saves the schedule dropdowns from the Daily Attendance page. Returns how many changed."""
     allowed = set(shift_choices())
@@ -788,14 +791,33 @@ def save_schedule_changes(form):
             continue                                   # not in a group you can see
         if current_user.role != "admin" and emp_id == current_user.employee_id:
             continue                                   # not your own schedule
-        if new and new not in allowed:
-            continue                                   # not a real shift
+        if new and new not in allowed and new not in PICK_CODES:
+            continue                                   # not a real shift or code
         s = Schedule.query.filter_by(employee_id=emp_id, date=day).first()
         if s and s.note:
             continue                                   # approved swap: locked
         if LeaveRequest.query.filter_by(employee_id=emp_id, start_date=day,
                                         status="approved").first():
             continue                                   # approved leave: locked
+
+        a = Attendance.query.filter_by(employee_id=emp_id, date=day).first()
+        if new in PICK_CODES:
+            # a leave code: save it as that day's attendance code, keep the planned shift
+            if a is None:
+                a = Attendance(employee_id=emp_id, date=day)
+                db.session.add(a)
+            if a.status != new:
+                a.status = new
+                changed += 1
+            continue
+        if a and a.status in PICK_CODES:
+            # back to a shift: remove the leave code that was picked before
+            if a.clock_in:
+                a.status = None
+            else:
+                db.session.delete(a)
+            changed += 1
+
         old = s.shift if s else ""
         if new == old:
             continue
@@ -808,7 +830,6 @@ def save_schedule_changes(form):
         changed += 1
     db.session.commit()
     return changed
-
 
 def swaps_used(emp_id, kind, d):
     """How many SS (or SO) swaps this person already has in the cutoff of date d."""
@@ -1902,7 +1923,8 @@ def schedule_view():
     if start:
         start = date.fromisoformat(start)
     else:
-        start = today - timedelta(days=(today.weekday() + 1) % 7)   # this week's Sunday
+        start = today
+    start = start - timedelta(days=start.weekday())      # back to that week's Monday
     days = [start + timedelta(days=i) for i in range(7)]
 
     group = request.args.get("group", "all")
@@ -1931,6 +1953,71 @@ def schedule_view():
         groups=visible_groups(current_user), group=group, on_leave=on_leave,
         codes=codes, absent_codes=ABSENT_CODES,
     )
+
+COLOR_GROUPS = {
+    "red":    {"ABSENT", "DA", "UA", "NCNS", "NO TIME-IN"},
+    "yellow": {"OFF", "OFFSET"},
+    "green":  {"SPL", "VL", "CTO"},
+    "peach":  {"SL", "SLOP", "UVL", "VLOP"},
+    "gray":   {"ML", "PTO"},
+}
+
+
+def code_color(code):
+    """'VL' -> 'green', 'CTO-HD' -> 'green', 'DA' -> 'red'. '' if it has no colour."""
+    code = (code or "").strip().upper()
+    first = re.split(r"[-\s/]", code)[0] if code else ""
+    for color, codes in COLOR_GROUPS.items():
+        if code in codes or first in codes:
+            return color
+    return ""
+
+
+@app.route("/schedule/employee/<int:emp_id>")
+@login_required
+def schedule_month(emp_id):
+    emp = db.session.get(Employee, emp_id) or abort(404)
+    ids = calendar_employee_ids(current_user, "all")
+    if ids is not None and emp.id not in ids:
+        abort(403)                       # same people you can see on the Schedule page
+
+    today = now_ph().date()
+    try:
+        first = date.fromisoformat(request.args.get("month", "") + "-01")
+    except ValueError:
+        first = today.replace(day=1)
+    nxt = (first + timedelta(days=32)).replace(day=1)          # 1st of next month
+    prev = (first - timedelta(days=1)).replace(day=1)          # 1st of last month
+
+    # full weeks, Monday to Sunday, covering the whole month
+    grid_start = first - timedelta(days=first.weekday())       # Monday on or before the 1st
+    last = nxt - timedelta(days=1)
+    grid_end = last + timedelta(days=6 - last.weekday())       # Sunday on or after the last day
+    rows = attendance_rows(emp, grid_start, grid_end)
+
+    # what actually happened (shown under the schedule) and the day's colour
+    for r in rows:
+        if r["kind"] == "worked":
+            r["actual"] = r["in"].strftime("%H%M") + "-" + (r["out"].strftime("%H%M") if r["out"] else "")
+            if r["remark"]:
+                r["actual"] += " " + r["remark"]
+            r["color"] = "red" if r["late"] else code_color(r["remark"])
+        else:
+            r["actual"] = r["remark"] if r["remark"] != r["shift"] else ""
+            r["color"] = code_color(r["remark"] or r["shift"])
+
+    weeks = [rows[i:i + 7] for i in range(0, len(rows), 7)]
+    in_month = [r for r in rows if r["date"].month == first.month]
+    totals = {
+        "work": sum(1 for r in in_month if parse_shift(r["shift"]) and r["kind"] not in ("leave", "off")),
+        "off": sum(1 for r in in_month if r["color"] == "yellow"),
+        "leave": sum(1 for r in in_month if r["color"] in ("green", "peach", "gray")),
+        "late": sum(1 for r in in_month if r["late"]),
+        "absent": sum(1 for r in in_month if r["color"] == "red" and not r["late"]),
+    }
+    return render_template("schedule_month.html", emp=emp, weeks=weeks, first=first,
+                           prev=prev, nxt=nxt, today=today, totals=totals)
+
 
 
 @app.route("/schedule/edit", methods=["GET", "POST"])
@@ -2303,7 +2390,8 @@ def report_daily():
 
     return render_template("report_daily.html", rows=rows, f=f,
                            groups=visible_groups(current_user),
-                           choices=shift_choices(), locked=locked)
+                           choices=shift_choices(), locked=locked,
+                           leave_codes=PICK_CODES)
 
 
 @app.route("/reports/daily/export")

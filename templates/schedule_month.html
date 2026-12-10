@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ emp.last_name }}, {{ emp.first_name }}</h1>
+<p><small>{{ emp.position or '' }} &middot; Employee No {{ emp.employee_no }}</small></p>
+
+<p>
+    <a href="{{ url_for('schedule_month', emp_id=emp.id, month=prev.strftime('%Y-%m')) }}">&laquo; {{
+        prev.strftime('%b') }}</a>
+    <strong style="margin:0 12px;">{{ first.strftime('%B %Y') }}</strong>
+    <a href="{{ url_for('schedule_month', emp_id=emp.id, month=nxt.strftime('%Y-%m')) }}">{{ nxt.strftime('%b') }}
+        &raquo;</a>
+    <a href="{{ url_for('schedule_month', emp_id=emp.id) }}" style="margin-left:15px;">This month</a>
+    <a href="{{ url_for('schedule_view') }}" style="margin-left:15px;">Back to Schedule</a>
+</p>
+
+<p>
+    Work days: <strong>{{ totals.work }}</strong> &middot; OFF: <strong>{{ totals.off }}</strong> &middot;
+    Leaves: <strong>{{ totals.leave }}</strong> &middot; Lates: <strong>{{ totals.late }}</strong> &middot;
+    Absences: <strong>{{ totals.absent }}</strong>
+</p>
+<p class="legend">
+    <span class="c-red">ABSENT / DA / LATE</span>
+    <span class="c-yellow">OFF / OFFSET</span>
+    <span class="c-green">SPL / VL / CTO</span>
+    <span class="c-peach">SL / SLOP / UVL / VLOP</span>
+    <span class="c-gray">ML / PTO</span>
+</p>
+
+<table class="schedule month">
+    <tr>{% for d in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] %}<th>{{ d }}</th>{% endfor %}</tr>
+    {% for week in weeks %}
+    <tr>
+        {% for r in week %}
+        <td
+            class="{{ 'c-' ~ r.color if r.color }} {{ 'other-month' if r.date.month != first.month }} {{ 'today' if r.date == today }}">
+            <div class="day-no">{{ r.date.day }}</div>
+            <div class="sched">{{ r.shift or '' }}</div>
+            {% if r.actual %}
+            <div class="actual">{{ r.actual }}{% if r.late %} <small>({{ r.late }}m late)</small>{% endif %}</div>
+            {% endif %}
+        </td>
+        {% endfor %}
+    </tr>
+    {% endfor %}
+</table>
+{% endblock %}

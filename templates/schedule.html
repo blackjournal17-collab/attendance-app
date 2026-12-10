@@ -38,7 +38,8 @@
     </tr>
     {% for e in employees %}
     <tr class="{{ 'me' if e.id == current_user.employee_id }}">
-        <td>{{ e.last_name }}, {{ e.first_name }}</td>
+        <td><a href="{{ url_for('schedule_month', emp_id=e.id, month=days[0].strftime('%Y-%m')) }}">{{ e.last_name }},
+                {{ e.first_name }}</a></td>
         <td><small>{{ e.position or '' }}</small></td>
         {% for d in days %}
         {% set s = grid.get((e.id, d)) %}
