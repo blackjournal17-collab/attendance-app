@@ -552,7 +552,7 @@ def cutoff_period(d):
 
 LATE_GRACE_MINUTES = 0                  # e.g. 5 = up to 5 minutes late is OK
 ABSENT_CODES = {"UA", "DA", "ABSENT", "NCNS"}   # status codes that count as absent
-LEAVE_CODES = {"VL", "SL", "SPL", "BL", "VLOP", "SLOP", "UVL", "CTO", "UCTO", "PTO", "AA","OFFSET", "EXTRA OFF","BROKEN SCHEDULE"}  # status codes that count as leave
+LEAVE_CODES = {"VL", "SL", "SPL", "BL", "VLOP", "SLOP", "UVL", "CTO", "UCTO", "PTO", "AA","OFFSET", "EXTRA OFF"}  # status codes that count as leave
 
 
 def attendance_rows(emp, start, end):
@@ -590,7 +590,7 @@ def attendance_rows(emp, start, end):
                     row["late"] = minutes
             if a.status:   # a remark from the upload, like CTO-HD
                 row["remark"] = f"{a.status} / {row['remark']}" if row["remark"] else a.status
-                if re.split(r"[-\s/]", a.status)[0] in LEAVE_CODES:
+                if re.split(r"[-\s/]", a.status)[0] in LEAVE_CODES or picked_code(a.status) in NO_LATE_CODES:
                     row["late"] = 0          # half-day leave: not late
                 parts = re.findall(r"\b(\d\d)(\d\d)-(\d\d)(\d\d)\b", a.status)
                 if len(parts) >= 2:          # broken schedule: add up each part, skip the gap
@@ -771,7 +771,17 @@ def points_rows(emp, start, end):
             result.append(r)
     return result
 
-PICK_CODES = sorted(LEAVE_CODES | {"OFFSET"})     # codes you can pick in the Schedule dropdown
+PICK_CODES = sorted(LEAVE_CODES | {"OFFSET"}) + ["BROKEN SCHED"]   # codes in the Schedule dropdown
+NO_LATE_CODES = {"BROKEN SCHED"}                  # never late, never points
+
+
+def picked_code(status):
+    """The dropdown code a day's status starts with, or None.
+    'BROKEN SCHED 1000-1400 // 2035-0200' -> 'BROKEN SCHED'."""
+    for c in PICK_CODES:
+        if status == c or (status or "").startswith(c + " "):
+            return c
+    return None
 
 
 def save_schedule_changes(form):
@@ -801,18 +811,24 @@ def save_schedule_changes(form):
             continue                                   # approved leave: locked
 
         a = Attendance.query.filter_by(employee_id=emp_id, date=day).first()
+        old_code = picked_code(a.status) if a else None
         if new in PICK_CODES:
-            # a leave code: save it as that day's attendance code, keep the planned shift
+            # a code: save it as that day's attendance code, keep the planned shift
             if a is None:
                 a = Attendance(employee_id=emp_id, date=day)
                 db.session.add(a)
-            if a.status != new:
-                a.status = new
+            if old_code != new:
+                rest = (a.status or "")[len(old_code or ""):].strip()
+                times = rest if re.search(r"\d{4}-\d{4}", rest) else ""   # keep broken-schedule times
+                a.status = f"{new} {times}".strip()
                 changed += 1
             continue
-        if a and a.status in PICK_CODES:
-            # back to a shift: remove the leave code that was picked before
-            if a.clock_in:
+        if old_code:
+            # back to a shift: remove the code that was picked before
+            rest = a.status[len(old_code):].strip()
+            if rest:
+                a.status = rest              # put the broken-schedule times back
+            elif a.clock_in:
                 a.status = None
             else:
                 db.session.delete(a)
@@ -1954,12 +1970,16 @@ def schedule_view():
         codes=codes, absent_codes=ABSENT_CODES,
     )
 
+
+
+
 COLOR_GROUPS = {
     "red":    {"ABSENT", "DA", "UA", "NCNS", "NO TIME-IN"},
     "yellow": {"OFF", "OFFSET"},
     "green":  {"SPL", "VL", "CTO"},
     "peach":  {"SL", "SLOP", "UVL", "VLOP"},
     "gray":   {"ML", "PTO"},
+    "blue":   {"BROKEN SCHED"},
 }
 
 
@@ -1968,7 +1988,7 @@ def code_color(code):
     code = (code or "").strip().upper()
     first = re.split(r"[-\s/]", code)[0] if code else ""
     for color, codes in COLOR_GROUPS.items():
-        if code in codes or first in codes:
+        if code in codes or first in codes or any(code.startswith(c + " ") for c in codes):
             return color
     return ""
 
@@ -1997,7 +2017,12 @@ def schedule_month(emp_id):
 
     # what actually happened (shown under the schedule) and the day's colour
     for r in rows:
-        if r["kind"] == "worked":
+        r["sub"] = ""
+        if r["kind"] == "worked" and r["remark"].startswith("BROKEN SCHED"):
+            r["actual"] = "BROKEN SCHED"
+            r["sub"] = r["remark"][len("BROKEN SCHED"):].strip()   # the parts, like 2256-0601 // 1000-1200
+            r["color"] = "blue"
+        elif r["kind"] == "worked":
             r["actual"] = r["in"].strftime("%H%M") + "-" + (r["out"].strftime("%H%M") if r["out"] else "")
             if r["remark"]:
                 r["actual"] += " " + r["remark"]
